@@ -179,7 +179,9 @@ Service variables (Dashboard → gbrain-maintenance → Variables):
   the embeddings endpoint and model listing; nothing here needs chat access.
 - `SPRITE_WAKE_MAX_SECS`: optional, how long to keep waking a cold sprite
   before falling back (default `420`).
-- `SPRITE_WAKE_INTERVAL`: optional, seconds between wake probes (default `20`).
+- `SPRITE_WAKE_INTERVAL`: optional, seconds between wake probes (default `20`,
+  at least `1`). A value that is not a whole number skips the wait and goes
+  straight to the fallback, as does a non-numeric `SPRITE_WAKE_MAX_SECS`.
 - `EMBED_MAX_USD`: optional per-run embedding spend cap (default `1`).
   Without a terminal, `gbrain embed` exits 3 unless a cap is passed.
 

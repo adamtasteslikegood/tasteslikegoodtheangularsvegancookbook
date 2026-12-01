@@ -40,10 +40,18 @@ wake_sprite() {
   local start now tries=0 code left probe_max nap
   # errexit is off in here (the caller uses `wake_sprite || return 1`), so a
   # non-numeric value would break the deadline test or sleep without stopping
-  # the loop. Refuse bad values before the first probe.
-  case "$SPRITE_WAKE_MAX_SECS:$SPRITE_WAKE_INTERVAL" in
-    *[!0-9:]* | :* | *:)
-      log "ERROR: SPRITE_WAKE_MAX_SECS (${SPRITE_WAKE_MAX_SECS}) and SPRITE_WAKE_INTERVAL (${SPRITE_WAKE_INTERVAL}) must be whole numbers of seconds"
+  # the loop. Refuse bad values before the first probe. A zero max means one
+  # probe; the interval must be at least 1s so a fast 503 cannot spin.
+  # A leading zero is refused too: Bash arithmetic would read 08 as bad octal.
+  case "$SPRITE_WAKE_MAX_SECS" in
+    '' | *[!0-9]* | 0[0-9]*)
+      log "ERROR: SPRITE_WAKE_MAX_SECS (${SPRITE_WAKE_MAX_SECS}) must be a whole number of seconds"
+      return 1
+      ;;
+  esac
+  case "$SPRITE_WAKE_INTERVAL" in
+    '' | *[!0-9]* | 0 | 0*)
+      log "ERROR: SPRITE_WAKE_INTERVAL (${SPRITE_WAKE_INTERVAL}) must be a whole number of seconds, at least 1"
       return 1
       ;;
   esac
