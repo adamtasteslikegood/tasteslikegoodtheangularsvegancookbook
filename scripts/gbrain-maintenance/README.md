@@ -86,8 +86,7 @@ retry because it changes nothing and a 503 means no process started. Only a
 503, another 5xx, a 429 or a network failure is retried; any other status (a
 bad token's 401 or 403, a wrong `SPRITE_NAME`'s 404) goes straight to the
 fallback. If the sprite is still not up at the deadline, the run counts as
-never started and the fallback runs. The deadline is a hard bound: the last
-sleep and the last probe are cut to the time left.
+never started and the fallback runs.
 
 The real exec request is never retried, and the fallback never runs while the
 sprite might still be working: either would start a second run against the
@@ -178,10 +177,10 @@ Service variables (Dashboard → gbrain-maintenance → Variables):
 - `OPENAI_API_KEY`: embeddings only; used by the fallback. Scope the key to
   the embeddings endpoint and model listing; nothing here needs chat access.
 - `SPRITE_WAKE_MAX_SECS`: optional, how long to keep waking a cold sprite
-  before falling back (default `420`).
+  before falling back (range `0`–`86400`, default `420`).
 - `SPRITE_WAKE_INTERVAL`: optional, seconds between wake probes (default `20`,
-  at least `1`). A value that is not a whole number skips the wait and goes
-  straight to the fallback, as does a non-numeric `SPRITE_WAKE_MAX_SECS`.
+  range `1`–`3600`). An invalid timing value skips the wait and goes straight
+  to the fallback.
 - `EMBED_MAX_USD`: optional per-run embedding spend cap (default `1`).
   Without a terminal, `gbrain embed` exits 3 unless a cap is passed.
 
@@ -244,3 +243,4 @@ Report the before/after score, every FAIL check and any actions taken.
 
 This keeps the agent job lightweight: it only acts when doctor says
 something is wrong.
+
