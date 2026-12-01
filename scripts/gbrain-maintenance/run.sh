@@ -37,7 +37,7 @@ log() { echo "[gbrain-maintenance] $(date -u +%FT%TZ) $*"; }
 # fallback is not held up. Also returns 1 if the sprite is still not up after
 # SPRITE_WAKE_MAX_SECS.
 wake_sprite() {
-  local start now tries=0 code
+  local start now tries=0 code left probe_max nap
   # errexit is off in here (the caller uses `wake_sprite || return 1`), so a
   # non-numeric value would break the deadline test or sleep without stopping
   # the loop. Refuse bad values before the first probe.
@@ -50,7 +50,12 @@ wake_sprite() {
   start=$(date +%s)
   while :; do
     tries=$((tries + 1))
-    code=$(curl -sS --max-time 60 -o /dev/null -w '%{http_code}' \
+    # Keep SPRITE_WAKE_MAX_SECS a hard bound: no probe outlives the deadline
+    # (each gets at most 60s, and at least 1s so a zero budget still probes once).
+    left=$((SPRITE_WAKE_MAX_SECS - ($(date +%s) - start)))
+    probe_max=$((left < 60 ? left : 60))
+    [ "$probe_max" -ge 1 ] || probe_max=1
+    code=$(curl -sS --max-time "$probe_max" -o /dev/null -w '%{http_code}' \
       -G -X POST -H "Authorization: Bearer ${SPRITES_TOKEN}" \
       --data-urlencode "cmd=true" \
       "https://api.sprites.dev/v1/sprites/${SPRITE_NAME}/exec") || code=000
@@ -70,8 +75,10 @@ wake_sprite() {
       log "ERROR: sprite still not awake after ${tries} probe(s), $((now - start))s (last HTTP ${code})"
       return 1
     fi
-    log "sprite not ready yet (probe ${tries}, HTTP ${code}); retrying in ${SPRITE_WAKE_INTERVAL}s"
-    sleep "$SPRITE_WAKE_INTERVAL"
+    left=$((SPRITE_WAKE_MAX_SECS - (now - start)))
+    nap=$((SPRITE_WAKE_INTERVAL < left ? SPRITE_WAKE_INTERVAL : left))
+    log "sprite not ready yet (probe ${tries}, HTTP ${code}); retrying in ${nap}s"
+    sleep "$nap"
   done
 }
 
