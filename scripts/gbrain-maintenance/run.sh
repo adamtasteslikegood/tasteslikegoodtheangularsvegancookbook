@@ -45,16 +45,24 @@ wake_sprite() {
   # A leading zero is refused too: Bash arithmetic would read 08 as bad octal.
   case "$SPRITE_WAKE_MAX_SECS" in
     '' | *[!0-9]* | 0[0-9]*)
-      log "ERROR: SPRITE_WAKE_MAX_SECS (${SPRITE_WAKE_MAX_SECS}) must be a whole number of seconds"
+      log "ERROR: SPRITE_WAKE_MAX_SECS (${SPRITE_WAKE_MAX_SECS}) must be a whole number of seconds from 0 to 86400"
       return 1
       ;;
   esac
+  if [ "${#SPRITE_WAKE_MAX_SECS}" -gt 5 ] || { [ "${#SPRITE_WAKE_MAX_SECS}" -eq 5 ] && [[ "$SPRITE_WAKE_MAX_SECS" > 86400 ]]; }; then
+    log "ERROR: SPRITE_WAKE_MAX_SECS (${SPRITE_WAKE_MAX_SECS}) must be at most 86400"
+    return 1
+  fi
   case "$SPRITE_WAKE_INTERVAL" in
     '' | *[!0-9]* | 0 | 0*)
-      log "ERROR: SPRITE_WAKE_INTERVAL (${SPRITE_WAKE_INTERVAL}) must be a whole number of seconds, at least 1"
+      log "ERROR: SPRITE_WAKE_INTERVAL (${SPRITE_WAKE_INTERVAL}) must be a whole number of seconds from 1 to 3600"
       return 1
       ;;
   esac
+  if [ "${#SPRITE_WAKE_INTERVAL}" -gt 4 ] || { [ "${#SPRITE_WAKE_INTERVAL}" -eq 4 ] && [[ "$SPRITE_WAKE_INTERVAL" > 3600 ]]; }; then
+    log "ERROR: SPRITE_WAKE_INTERVAL (${SPRITE_WAKE_INTERVAL}) must be at most 3600"
+    return 1
+  fi
   start=$(date +%s)
   while :; do
     tries=$((tries + 1))
@@ -226,3 +234,4 @@ if [ "$FALLBACK_FAILED" -gt 0 ]; then
 fi
 log "done (fallback); exiting 1 so the missed sprite run is visible"
 exit 1
+
