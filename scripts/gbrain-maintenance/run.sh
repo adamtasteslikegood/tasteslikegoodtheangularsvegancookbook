@@ -22,8 +22,38 @@ SPRITE_NAME="${SPRITE_NAME:-spawn-sprite-hermes222}"
 # only the Backend clone, at the path the shared DB records for that source.
 SPRITE_SCRIPT="${SPRITE_SCRIPT:-/home/sprite/.hermes/scripts/gbrain-remote-run.sh}"
 EMBED_MAX_USD="${EMBED_MAX_USD:-1}"
+# A cold sprite can take minutes to boot (1.5 to 3.5 min seen in Nov-Dec 2026),
+# but the exec API gives up after 30s with a 503. wake_sprite probes until then.
+SPRITE_WAKE_MAX_SECS="${SPRITE_WAKE_MAX_SECS:-420}"
+SPRITE_WAKE_INTERVAL="${SPRITE_WAKE_INTERVAL:-20}"
 
 log() { echo "[gbrain-maintenance] $(date -u +%FT%TZ) $*"; }
+
+# Wakes the sprite with a no-op command (`true`) and retries until it answers.
+# Unlike the real run below, this probe is safe to retry: it changes nothing,
+# and a 503 means the exec API never started a process. Returns 1 if the
+# sprite is still not up after SPRITE_WAKE_MAX_SECS.
+wake_sprite() {
+  local start now tries=0
+  start=$(date +%s)
+  while :; do
+    tries=$((tries + 1))
+    if curl -sS --fail --max-time 60 -o /dev/null \
+      -G -X POST -H "Authorization: Bearer ${SPRITES_TOKEN}" \
+      --data-urlencode "cmd=true" \
+      "https://api.sprites.dev/v1/sprites/${SPRITE_NAME}/exec"; then
+      log "sprite awake after ${tries} probe(s), $(($(date +%s) - start))s"
+      return 0
+    fi
+    now=$(date +%s)
+    if [ $((now - start)) -ge "$SPRITE_WAKE_MAX_SECS" ]; then
+      log "ERROR: sprite still not awake after ${tries} probe(s), $((now - start))s"
+      return 1
+    fi
+    log "sprite not ready yet (probe ${tries}); retrying in ${SPRITE_WAKE_INTERVAL}s"
+    sleep "$SPRITE_WAKE_INTERVAL"
+  done
+}
 
 # Returns 0 when the sprite run succeeded, 1 when it never started or finished
 # with a failure (the fallback is safe), and 2 when it started but its outcome
@@ -34,9 +64,10 @@ run_on_sprite() {
     log "ERROR: SPRITES_TOKEN is not set (Railway service variable)"
     return 1
   fi
+  wake_sprite || return 1
   local out rc="" curl_rc=0
   out=$(mktemp)
-  log "waking ${SPRITE_NAME} and running ${SPRITE_SCRIPT}"
+  log "running ${SPRITE_SCRIPT} on ${SPRITE_NAME}"
   # The response body is the command's framed output and exit code (decoded
   # below); the wrapper's last output line is EXIT=<n> as a second check.
   # No --retry: the POST starts a run, so a retry after a dropped connection

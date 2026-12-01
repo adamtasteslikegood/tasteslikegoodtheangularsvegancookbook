@@ -10,6 +10,14 @@ trap 'rm -rf "$tmp"' EXIT
 
 cat >"$tmp/curl" <<'EOF'
 #!/usr/bin/env bash
+# The wake probe (cmd=true) answers with PROBE_RCS: one exit code per call,
+# the last one repeating (default 0, awake at once).
+if printf '%s\n' "$@" | grep -qx 'cmd=true'; then
+  n=$(cat "$PROBE_COUNT" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$PROBE_COUNT"
+  read -ra rcs <<<"${PROBE_RCS:-0}"
+  i=$((n - 1)); [ "$i" -ge "${#rcs[@]}" ] && i=$((${#rcs[@]} - 1))
+  exit "${rcs[$i]}"
+fi
 printf '%s\n' "$@" >"$ARGV_FILE"
 while [ $# -gt 0 ]; do
   if [ "$1" = -o ]; then printf "$BODY" >"$2"; shift; fi
@@ -23,9 +31,12 @@ fail=0
 # expect: "sprite" (exit 0, no fallback), "fallback" (fallback entered) or
 # "skipped" (exit 3: the sprite may still be running, so no fallback)
 check() {
-  local name="$1" body="$2" curl_rc="$3" expect="$4" out code got
+  local name="$1" body="$2" curl_rc="$3" expect="$4" probe_rcs="${5:-0}" out code got
+  rm -f "$tmp/probes"
   out=$(env -u GBRAIN_DATABASE_URL -u OPENAI_API_KEY PATH="$tmp:$PATH" \
     SPRITES_TOKEN=test BODY="$body" CURL_RC="$curl_rc" ARGV_FILE="$tmp/argv" \
+    PROBE_RCS="$probe_rcs" PROBE_COUNT="$tmp/probes" \
+    SPRITE_WAKE_INTERVAL=0 SPRITE_WAKE_MAX_SECS="${WAKE_MAX:-5}" \
     bash "$here/run.sh" 2>&1)
   code=$?
   if grep -q 'running the fallback here' <<<"$out"; then got=fallback
@@ -49,6 +60,9 @@ check "connect failed"             ''                                  7  fallba
 check "timeout mid-run"            '\001working\n'                     28 skipped
 check "connection dropped mid-run" '\001working\n'                     56 skipped
 check "empty 200 body"             ''                                  0  skipped
+# Cold boot: the probe gets 503s (curl 22) before the sprite answers.
+check "wakes after 3 failed probes" '\001EXIT=0\n\003\000'      0  sprite   "22 22 22 0"
+WAKE_MAX=0 check "never wakes"     '\001EXIT=0\n\003\000'      0  fallback "22"
 
 # The request itself: method, query-string args in order, auth header, URL.
 check "request shape (success)" '\001EXIT=0\n\003\000' 0 sprite
