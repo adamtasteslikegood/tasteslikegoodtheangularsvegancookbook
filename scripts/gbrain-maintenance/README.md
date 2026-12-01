@@ -82,9 +82,11 @@ retries it every `SPRITE_WAKE_INTERVAL` seconds (default 20) for up to
 `SPRITE_WAKE_MAX_SECS` (default 420). A cold boot can take minutes, while the
 exec API gives up on a process after 30s with a 503; between Nov 20 and Dec 1
 2026 every crash alert came from one of those cold boots. The probe is safe to
-retry because it changes nothing and a 503 means no process started. If the
-sprite is still not up at the deadline, the run counts as never started and
-the fallback runs.
+retry because it changes nothing and a 503 means no process started. Only a
+503, another 5xx, a 429 or a network failure is retried; any other status (a
+bad token's 401 or 403, a wrong `SPRITE_NAME`'s 404) goes straight to the
+fallback. If the sprite is still not up at the deadline, the run counts as
+never started and the fallback runs.
 
 The real exec request is never retried, and the fallback never runs while the
 sprite might still be working: either would start a second run against the

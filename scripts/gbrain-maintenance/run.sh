@@ -29,28 +29,39 @@ SPRITE_WAKE_INTERVAL="${SPRITE_WAKE_INTERVAL:-20}"
 
 log() { echo "[gbrain-maintenance] $(date -u +%FT%TZ) $*"; }
 
-# Wakes the sprite with a no-op command (`true`) and retries until it answers.
-# Unlike the real run below, this probe is safe to retry: it changes nothing,
-# and a 503 means the exec API never started a process. Returns 1 if the
-# sprite is still not up after SPRITE_WAKE_MAX_SECS.
+# Wakes the sprite with a no-op command (`true`) and retries while it is still
+# booting. Unlike the real run below, this probe is safe to retry: it changes
+# nothing, and a 503 means the exec API never started a process. Only a 503,
+# another 5xx, a 429 or a network failure is retried; any other status (a bad
+# token's 401/403, a wrong SPRITE_NAME's 404) returns 1 at once so the
+# fallback is not held up. Also returns 1 if the sprite is still not up after
+# SPRITE_WAKE_MAX_SECS.
 wake_sprite() {
-  local start now tries=0
+  local start now tries=0 code
   start=$(date +%s)
   while :; do
     tries=$((tries + 1))
-    if curl -sS --fail --max-time 60 -o /dev/null \
+    code=$(curl -sS --max-time 60 -o /dev/null -w '%{http_code}' \
       -G -X POST -H "Authorization: Bearer ${SPRITES_TOKEN}" \
       --data-urlencode "cmd=true" \
-      "https://api.sprites.dev/v1/sprites/${SPRITE_NAME}/exec"; then
-      log "sprite awake after ${tries} probe(s), $(($(date +%s) - start))s"
-      return 0
-    fi
+      "https://api.sprites.dev/v1/sprites/${SPRITE_NAME}/exec") || code=000
+    case "$code" in
+      2??)
+        log "sprite awake after ${tries} probe(s), $(($(date +%s) - start))s"
+        return 0
+        ;;
+      000 | 429 | 5??) ;;
+      *)
+        log "ERROR: wake probe got HTTP ${code}; not retrying (check SPRITES_TOKEN and SPRITE_NAME)"
+        return 1
+        ;;
+    esac
     now=$(date +%s)
     if [ $((now - start)) -ge "$SPRITE_WAKE_MAX_SECS" ]; then
-      log "ERROR: sprite still not awake after ${tries} probe(s), $((now - start))s"
+      log "ERROR: sprite still not awake after ${tries} probe(s), $((now - start))s (last HTTP ${code})"
       return 1
     fi
-    log "sprite not ready yet (probe ${tries}); retrying in ${SPRITE_WAKE_INTERVAL}s"
+    log "sprite not ready yet (probe ${tries}, HTTP ${code}); retrying in ${SPRITE_WAKE_INTERVAL}s"
     sleep "$SPRITE_WAKE_INTERVAL"
   done
 }
