@@ -39,7 +39,7 @@ check() {
   out=$(env -u GBRAIN_DATABASE_URL -u OPENAI_API_KEY PATH="$tmp:$PATH" \
     SPRITES_TOKEN=test BODY="$body" CURL_RC="$curl_rc" ARGV_FILE="$tmp/argv" \
     PROBE_CODES="$probe_codes" PROBE_COUNT="$tmp/probes" \
-    SPRITE_WAKE_INTERVAL=1 SPRITE_WAKE_MAX_SECS="${WAKE_MAX:-5}" \
+    SPRITE_WAKE_INTERVAL="${WAKE_INTERVAL:-1}" SPRITE_WAKE_MAX_SECS="${WAKE_MAX:-5}" \
     bash "$here/run.sh" 2>&1)
   code=$?
   if grep -q 'running the fallback here' <<<"$out"; then got=fallback
@@ -82,7 +82,8 @@ if [ "$t" -le 5 ] && grep -q 'running the fallback here' <<<"$out"; then
 else echo "FAIL deadline not a hard bound (${t}s)"; echo "$out" | head -5 | sed "s/^/     /"; fail=1; fi
 # Bad timing overrides: no probe is sent and the fallback runs at once.
 for bad in "SPRITE_WAKE_MAX_SECS=7m" "SPRITE_WAKE_INTERVAL=abc" "SPRITE_WAKE_MAX_SECS=1.5" "SPRITE_WAKE_INTERVAL=-5" \
-  "SPRITE_WAKE_MAX_SECS=1:2" "SPRITE_WAKE_INTERVAL=1:2" "SPRITE_WAKE_INTERVAL=0" "SPRITE_WAKE_INTERVAL=00" "SPRITE_WAKE_MAX_SECS=08"; do
+  "SPRITE_WAKE_MAX_SECS=1:2" "SPRITE_WAKE_INTERVAL=1:2" "SPRITE_WAKE_INTERVAL=0" "SPRITE_WAKE_INTERVAL=00" "SPRITE_WAKE_MAX_SECS=08" \
+  "SPRITE_WAKE_MAX_SECS=86401" "SPRITE_WAKE_INTERVAL=3601" "SPRITE_WAKE_MAX_SECS=18446744073709551615" "SPRITE_WAKE_INTERVAL=18446744073709551615"; do
   rm -f "$tmp/probes"
   out=$(env -u GBRAIN_DATABASE_URL -u OPENAI_API_KEY PATH="$tmp:$PATH" \
     SPRITES_TOKEN=test BODY='\001EXIT=0\n\003\000' ARGV_FILE="$tmp/argv" \
@@ -113,3 +114,4 @@ if grep -qx -- '-X' <<<"$argv" && [ "$(grep -A1 -x -- '-X' <<<"$argv" | tail -1)
 else echo "FAIL -X POST missing"; fail=1; fi
 
 exit "$fail"
+
