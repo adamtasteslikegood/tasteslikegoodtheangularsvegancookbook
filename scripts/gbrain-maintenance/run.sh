@@ -234,4 +234,3 @@ if [ "$FALLBACK_FAILED" -gt 0 ]; then
 fi
 log "done (fallback); exiting 1 so the missed sprite run is visible"
 exit 1
-
