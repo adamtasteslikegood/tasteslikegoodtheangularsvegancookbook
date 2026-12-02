@@ -86,8 +86,9 @@ retry because it changes nothing and a 503 means no process started. Only a
 503, another 5xx, a 429 or a network failure is retried; any other status (a
 bad token's 401 or 403, a wrong `SPRITE_NAME`'s 404) goes straight to the
 fallback. If the sprite is still not up at the deadline, the run counts as
-never started and the fallback runs. The deadline is a hard bound: the last
-sleep and the last probe are cut to the time left.
+never started and the fallback runs. Probe and sleep timeouts are capped to
+the remaining budget. A zero-second budget deliberately allows one probe with
+a one-second timeout before fallback.
 
 The real exec request is never retried, and the fallback never runs while the
 sprite might still be working: either would start a second run against the
@@ -244,3 +245,4 @@ Report the before/after score, every FAIL check and any actions taken.
 
 This keeps the agent job lightweight: it only acts when doctor says
 something is wrong.
+
