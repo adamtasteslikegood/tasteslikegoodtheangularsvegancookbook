@@ -77,7 +77,20 @@ mocked curl: `bash scripts/gbrain-maintenance/test_run.sh`.
 | as above, and a fallback phase also failed                                                                                              | runs the fallback below                             | 2    |
 | request broke off mid-run (timeout, dropped connection) or the response has no exit frame                                               | skips the fallback: the sprite may still be running | 3    |
 
-The exec request is never retried, and the fallback never runs while the
+Before that run, `run.sh` wakes the sprite with a no-op exec (`true`) and
+retries it every `SPRITE_WAKE_INTERVAL` seconds (default 20) for up to
+`SPRITE_WAKE_MAX_SECS` (default 420). A cold boot can take minutes, while the
+exec API gives up on a process after 30s with a 503; between Nov 20 and Dec 1
+2026 every crash alert came from one of those cold boots. The probe is safe to
+retry because it changes nothing and a 503 means no process started. Only a
+503, another 5xx, a 429 or a network failure is retried; any other status (a
+bad token's 401 or 403, a wrong `SPRITE_NAME`'s 404) goes straight to the
+fallback. If the sprite is still not up at the deadline, the run counts as
+never started and the fallback runs. Probe and sleep timeouts are capped to
+the remaining budget. A zero-second budget deliberately allows one probe with
+a one-second timeout before fallback.
+
+The real exec request is never retried, and the fallback never runs while the
 sprite might still be working: either would start a second run against the
 same brain. The sprite's lock is an `flock`, released when its holder dies,
 so `EXIT=75` means a live run holds it. If the WARN repeats day after day,
@@ -141,7 +154,7 @@ that `config plan` keeps the `30 16 * * *` cron schedule and the `NEVER`
 restart policy before you apply.
 
 Before the first `config plan`, open Dashboard → gbrain-maintenance →
-Variables. If `SPRITE_NAME`, `SPRITE_SCRIPT` or `EMBED_MAX_USD` is set there, add it to `env`
+Variables. If `SPRITE_NAME`, `SPRITE_SCRIPT`, `SPRITE_WAKE_MAX_SECS`, `SPRITE_WAKE_INTERVAL` or `EMBED_MAX_USD` is set there, add it to `env`
 in `.railway/railway.ts` with `preserve()`. Otherwise `config plan` rejects
 the service for an undeclared variable.
 
@@ -165,6 +178,11 @@ Service variables (Dashboard → gbrain-maintenance → Variables):
 - `GBRAIN_DATABASE_URL`: the gbrain DB URL; used by the fallback.
 - `OPENAI_API_KEY`: embeddings only; used by the fallback. Scope the key to
   the embeddings endpoint and model listing; nothing here needs chat access.
+- `SPRITE_WAKE_MAX_SECS`: optional, how long to keep waking a cold sprite
+  before falling back (range `0`–`86400`, default `420`).
+- `SPRITE_WAKE_INTERVAL`: optional, seconds between wake probes (default `20`,
+  range `1`–`3600`). An invalid timing value skips the wait and goes straight
+  to the fallback.
 - `EMBED_MAX_USD`: optional per-run embedding spend cap (default `1`).
   Without a terminal, `gbrain embed` exits 3 unless a cap is passed.
 
@@ -227,3 +245,4 @@ Report the before/after score, every FAIL check and any actions taken.
 
 This keeps the agent job lightweight: it only acts when doctor says
 something is wrong.
+
