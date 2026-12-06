@@ -477,16 +477,20 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
         manual = [c["cmd"] for c in checks if c["kind"] == "manual-evidence"]
         self.assertTrue([c for c in manual if "Backfill report covering every published recipe" in c])
 
-    def test_replan_priority_is_encoded_in_the_task_dag(self):
-        # Feedback (including its companion fixes) ships first. The four
-        # overlapping public_seo tasks then run in the recorded order, and the
-        # tag-hub task waits until that rich-results chain is complete.
+    def test_feedback_first_is_the_only_order_the_task_dag_enforces(self):
+        # Adam, 2026-12-06: feedback is the priority, so the rich-results
+        # tasks and the tag-hub task wait for the feedback release (T1 with
+        # T6 and T10). None of the five waits for another: `start` needs a
+        # dependency verified, and verified means Done and in a release, so a
+        # chain among them would allow one task per release. They are built
+        # in parallel as stacked PRs that ship together; their order of work
+        # is prose in the charter, not a gate.
         by_id = {t["id"]: t for t in self.plan["tasks"]}
-        self.assertLessEqual({"T1", "T6", "T10", "T23"}, set(by_id["T20"]["depends_on"]))
-        self.assertEqual(by_id["T21"]["depends_on"], ["T0", "T20"])
-        self.assertEqual(by_id["T22"]["depends_on"], ["T0", "T21"])
-        self.assertEqual(by_id["T9"]["depends_on"], ["T0", "T22"])
-        self.assertEqual(by_id["T7"]["depends_on"], ["T0", "T9"])
+        five = ("T20", "T21", "T22", "T9", "T7")
+        for task_id in five:
+            deps = set(by_id[task_id]["depends_on"])
+            self.assertEqual(deps, {"T0", "T23", "T1", "T6", "T10"}, task_id)
+            self.assertFalse(deps & set(five), task_id)
 
     def test_refactor_task_no_longer_runs_the_structural_gate(self):
         # Adam, 2026-12-06: the refactor is done and the check is removed,

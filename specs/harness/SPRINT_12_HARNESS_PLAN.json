@@ -318,7 +318,7 @@
       "si": "S7",
       "jira": ["KAN-389", "RCP-159"],
       "lane": "SEO",
-      "depends_on": ["T0", "T9"],
+      "depends_on": ["T0", "T1", "T6", "T10", "T23"],
       "skill": "investigate",
       "skill_path": "/home/allisone/Projects/tasteslikegoodtheangularsvegancookbook/.claude/skills/gstack-investigate/SKILL.md",
       "objective": "Re-scoped by Adam on 2026-12-06: every recipe tag on `/r/<slug>` and `/browse` is a link to its hub page `/browse/tag/<tag-slug>`. A hub is one template that lists every published public recipe carrying the tag. A hub exists for any tag with at least 1 such recipe (`min_recipes = 1`, replacing the 3-recipe threshold and the `/browse?tag=` fallback); a tag with no published recipe has no hub page (HTTP 404) and is never linked; no hub renders an empty list, `NaN` or placeholder content. Hubs with 3 or more recipes are indexable and in `/sitemap.xml` with `CollectionPage` + `ItemList` + `BreadcrumbList` JSON-LD; hubs with 1 or 2 recipes carry `noindex, follow` and stay out of the sitemap. The metadata-engine tag-vocabulary item is removed. Test-name contract: one Backend test whose name contains `tag_hub` and `one_recipe`, and one whose name contains `tag_hub` and `no_recipes`.",
@@ -391,7 +391,7 @@
       "si": "S9",
       "jira": ["KAN-435", "RCP-S12-S9"],
       "lane": "SEO",
-      "depends_on": ["T0", "T22"],
+      "depends_on": ["T0", "T1", "T6", "T10", "T23"],
       "skill": "investigate",
       "skill_path": "/home/allisone/Projects/tasteslikegoodtheangularsvegancookbook/.claude/skills/gstack-investigate/SKILL.md",
       "objective": "Emit `image` in Recipe JSON-LD on `/r/<slug>` as a 3-element array of `16:9`, `4:3`, and `1:1` aspect-ratio crops, each at least 50,000 pixels (`width * height >= 50000`), split from KAN-320. Re-plan 2026-12-06 (Adam): kept as rich-results work, on every published recipe. It edits the same JSON-LD builder as S18 to S20 (Backend `services/public_seo.py`). Crops are made when a recipe is published and backfilled for the recipes already published. Test-name contract: a Backend test whose name contains `json_ld` and `image_crops`, and a publish-time test whose name contains `image_crops` and `publish`.",
@@ -773,7 +773,7 @@
       "si": "S19",
       "jira": ["KAN-424", "RCP-S12-S19"],
       "lane": "SEO",
-      "depends_on": ["T0", "T20"],
+      "depends_on": ["T0", "T1", "T6", "T10", "T23"],
       "skill": "investigate",
       "skill_path": "/home/allisone/Projects/tasteslikegoodtheangularsvegancookbook/.claude/skills/gstack-investigate/SKILL.md",
       "objective": "Mid-sprint addition (Adam, 2026-10-23): compute per-serving nutrition from a published recipe's ingredients and emit it as Recipe.nutrition (NutritionInformation with calories and the main macros) in the JSON-LD. Values come from USDA FoodData Central, never a model estimate (Adam's pick, 2026-12-06, on KAN-424): SR Legacy 2018-04, Foundation Foods 2026-10 as fill, declared stand-ins, and pinned Branded records (nutritional yeast FDC 2486564, vegan butter FDC 2779028), with a page note that brands are named only as the source of the figures. Quantities normalise to grams through a declared conversion table; per serving = total / recipeYield servings. Fail closed: an unmatched ingredient, an unparseable amount, or a missing or non-positive recipeYield emits no nutrition and is reported. Vague amounts follow Adam's signed-off mapping on KAN-424 (2026-12-06): salt and cooking spray map to fixed amounts, other spices count as zero, and the mapped amount is noted on the page; any other vague amount still fails closed. Fills the nutrition recommended field after the Search Console Recipes report fell from 1 valid item to 0 on 2026-10-20. Contract: specs/SPRINT_12_PLAN.md S19. Re-plan 2026-12-06 (Adam): nutrition is computed for every published recipe (fill run) and when a recipe is published.",
@@ -814,7 +814,7 @@
       "si": "S20",
       "jira": ["KAN-423", "RCP-S12-S20"],
       "lane": "SEO",
-      "depends_on": ["T0", "T21"],
+      "depends_on": ["T0", "T1", "T6", "T10", "T23"],
       "skill": "investigate",
       "skill_path": "/home/allisone/Projects/tasteslikegoodtheangularsvegancookbook/.claude/skills/gstack-investigate/SKILL.md",
       "objective": "Mid-sprint addition (Adam, 2026-10-21; formalized 2026-10-27): every published recipe gets a stored cuisine value from the closed list, or an explicit 'none', written once by the metadata engine (KAN-388) instead of inferred from tags on every render; the Recipe JSON-LD reads recipeCuisine from it and omits it for 'none'; scripts/recipe_cuisine_report.py lists recipes still undecided; existing titles and descriptions are not rebuilt (ENGINE_VERSION unchanged). Re-plan 2026-12-06 (Adam): the stored value covers every published recipe (fill run) and is written when a recipe is published. The build is tasteslikegood.com #503 (branch feat/kan-423-stored-cuisine, brought onto the promoted code on 2026-12-06).",
@@ -962,7 +962,7 @@
     "end_date": "2026-12-18",
     "priority": [
       "S1 (with S6, S10) to production",
-      "S18, S19, S20, S9 on every published recipe and at publish time",
+      "S20, S19, S18, S9 on every published recipe and at publish time",
       "S7"
     ],
     "done": ["charter", "S2", "S17", "S21"],
@@ -970,6 +970,7 @@
     "rolled": ["S4", "S5", "S8", "S11", "S12", "S13", "S14", "S16"],
     "scope_state": "specs/harness/sprint12_rcp_map.json dropped_sis lists every dropped or rolled SI; the gate fails while any of their rows is still in Sprint 12",
     "checks": "Board checks require Done. A build PR is proven by scripts/harness/sprint12_artifact.py (exact key in the title of a merged build-type PR into dev; --released: in the newest release tag, which is what deploys), never by a fuzzy PR search. T23 no longer runs refactor_hard_gate.py: the code has evolved since the promotion.",
-    "freeze": "Adam's 2026-12-06 instruction to finish feedback and the rich-results engine overrides the charter's fix-only freeze from 2026-11-06."
+    "freeze": "Adam's 2026-12-06 instruction to finish feedback and the rich-results engine overrides the charter's fix-only freeze from 2026-11-06.",
+    "order": "The rich-results tasks (T20, T21, T22, T9) and T7 each depend on the feedback release (T1, T6, T10) and on nothing among themselves. They are built in parallel as stacked PRs that ship together; the order S20, S19, S18, S9, then S7 is the order of work, not a gate."
   }
 }
