@@ -441,6 +441,10 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
         cmds = [c["cmd"] for c in by_id["T23"]["verification"]]
         self.assertFalse([c for c in cmds if "refactor_hard_gate.py" in c and not c.startswith("MANUAL:")])
         self.assertTrue([c for c in cmds if "merge-base --is-ancestor" in c])
+        ancestry = [c for c in cmds if "merge-base --is-ancestor" in c][0]
+        self.assertIn("git rev-parse --is-shallow-repository", ancestry)
+        self.assertIn("git -C Backend rev-parse --is-shallow-repository", ancestry)
+        self.assertIn("git -C Backend fetch -q --unshallow origin", ancestry)
         board = [c for c in cmds if "--require-done" in c]
         self.assertEqual(len(board), 1)
         for key in ("KAN-479", "KAN-466", "KAN-467"):
