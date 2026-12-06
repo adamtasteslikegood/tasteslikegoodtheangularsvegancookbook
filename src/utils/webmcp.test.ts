@@ -114,6 +114,15 @@ describe('WebMCP recipe tools', () => {
     expect(registerTool).toHaveBeenCalledTimes(1);
   });
 
+  it('still registers the second tool when registration of the first rejects', async () => {
+    registerTool.mockRejectedValueOnce(new Error('Search tool unavailable'));
+    await expect((await load())()).resolves.toBeUndefined();
+    expect(registerTool.mock.calls.map(([tool]) => tool)).toEqual([
+      expect.objectContaining({ name: search.name }),
+      expect.objectContaining({ name: get.name }),
+    ]);
+  });
+
   it('posts only bounded arguments to the matching read endpoint and returns text', async () => {
     await (
       await load()

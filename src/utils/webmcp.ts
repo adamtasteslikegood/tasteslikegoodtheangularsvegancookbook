@@ -49,20 +49,22 @@ async function discoverTools(context: WebMcpContext): Promise<void> {
   const response = await fetch(catalogUrl, publicRequest);
   if (!response.ok) return;
   const catalog: unknown = await response.json();
-  if (!isObject(catalog) || !Array.isArray(catalog['tools'])) return;
+  if (!isObject(catalog)) return;
+  const tools = catalog['tools'];
+  if (!Array.isArray(tools)) return;
 
-  for (const name of recipeTools) {
-    const definition: unknown = catalog['tools'].find(
+  const register = async (name: RecipeTool) => {
+    const definition: unknown = tools.find(
       (tool: unknown) => isObject(tool) && tool['name'] === name && tool['requiresSignIn'] === false
     );
-    if (!isObject(definition)) continue;
+    if (!isObject(definition)) return;
     const { description, inputSchema } = definition;
     if (
       typeof description !== 'string' ||
       !isObject(inputSchema) ||
       inputSchema['type'] !== 'object'
     ) {
-      continue;
+      return;
     }
 
     await context.registerTool({
@@ -81,7 +83,8 @@ async function discoverTools(context: WebMcpContext): Promise<void> {
         return { content: [{ type: 'text', text: JSON.stringify(await result.json()) }] };
       },
     });
-  }
+  };
+  await Promise.allSettled(recipeTools.map(register));
 }
 
 export function registerRecipeTools(): Promise<void> | undefined {
