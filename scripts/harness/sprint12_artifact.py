@@ -67,7 +67,10 @@ def run(cmd, cwd=REPO_ROOT):
 def names_key(title, key):
     """True when ``title`` names ``key`` exactly, not as part of a longer key."""
     return bool(
-        re.search(r"(?<![A-Za-z0-9-])%s(?!\d)" % re.escape(key), title or "")
+        re.search(
+            r"(?<![A-Za-z0-9-])%s(?![A-Za-z0-9-])" % re.escape(key),
+            title or "",
+        )
     )
 
 
