@@ -265,7 +265,7 @@ steps:
   # Four hours covers the first full run (about 1,100 steps at 6 to 8 seconds).
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk
     id: 'Deploy Step Sketch Backfill Job'
-    waitFor: ['Push Flask Backend Image']
+    waitFor: ['Execute Migrate Job']
     entrypoint: gcloud
     args:
       - run
