@@ -60,8 +60,10 @@ export const ready = (async () => {
 
   // General: 300 req / 15 min per IP (image serving is exempt)
   app.use('/api', createApiLimiter(valkeyClient));
-  // Expensive AI operations: 20 req / hour per IP
-  // The agent generation tools (KAN-401) spend the same budget.
+  // Generation spends both API budgets: one 20 req/hour per-IP budget is
+  // shared across SPA and agent generation, including clients on the same
+  // egress IP. Agent discovery and reads use only the general API limiter.
+  // Revisit per-account limits before enabling agent generation.
   mountGenerationLimiter(app, createExpensiveOperationLimiter(valkeyClient));
   // Public HTML surface (SPA shell, SSR pages, standalone static pages).
   // KAN-154: its own limiter, not a second createApiLimiter — that shared the
@@ -76,9 +78,9 @@ export const ready = (async () => {
   app.use(createRequestLogger());
 
   // ── Recipe write pause (KAN-330) ────────────────────────────────
-  // RECIPE_WRITE_PAUSE=1 answers every write to /api/recipes*,
-  // /api/generate* and the agent generation tools with a 503 before the body is buffered or proxied, so a
-  // publish-state audit can run against a database nothing is changing.
+  // RECIPE_WRITE_PAUSE=1 returns 503 for recipe mutations and SPA/agent
+  // generation before the body is buffered or proxied. This protects the
+  // publish-state audit without pausing recipe reads or agent discovery.
   app.use('/api', createWritePause());
 
   // ── Input validation for AI endpoints ───────────────────────────
@@ -93,6 +95,8 @@ export const ready = (async () => {
   // Must be mounted BEFORE express.json() so raw request bodies stream
   // through to Flask without being consumed by the JSON parser (the AI
   // endpoints above are the deliberate buffer-and-replay exception).
+  // Agent POSTs keep the proxy's 1 MiB cap; Flask enforces the stricter
+  // 10 KiB tool body limit and owns dispatch and argument validation.
   app.use('/api', createFlaskProxy('API'));
 
   // MCP endpoint (KAN-399): Flask answers POST; GET and DELETE get Flask's 405.
