@@ -103,9 +103,10 @@ for `document-release`, `retro`, `design-consultation`, `design-review`,
 
 When the user's request matches an available skill, load it as your FIRST action
 (`view_file` on its `SKILL.md` in Antigravity, `read_file` in Gemini CLI, the
-`skill` tool in OpenCode, or a file read of its `SKILL.md` in Capy). Do NOT
-answer directly, do NOT use other tools first. The skill has specialized
-workflows that produce better results than an ad-hoc answer.
+`skill` tool in OpenCode, or in Capy the entrypoint named above and then the
+file it points to). Do NOT answer directly, do NOT use other tools first. The
+skill has specialized workflows that produce better results than an ad-hoc
+answer.
 
 - Product ideas, "is this worth building", brainstorming → `office-hours` (`/gstack-office-hours`)
 - Ship, deploy, push, create PR → `gstack-ship` (`/gstack-ship`)
