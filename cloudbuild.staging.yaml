@@ -29,6 +29,7 @@
 #   _PUBSUB_SA       — SA Pub/Sub uses to OIDC-sign push requests
 #   _TEXT_MODEL      — Gemini model for recipe text
 #   _IMAGE_MODEL     — Gemini model for recipe images
+#   _STEP_IMAGE_MODEL — Gemini model for recipe step sketches (KAN-472)
 #   _VERSION         — image tag alongside $SHORT_SHA
 #
 # Differences from production, and why:
@@ -70,6 +71,7 @@ substitutions:
   # that made the imagen-4.0 retirement invisible until production broke.
   _TEXT_MODEL: gemini-3.8-flash
   _IMAGE_MODEL: gemini-nano-banana-2.1
+  _STEP_IMAGE_MODEL: gemini-3.1-flash-lite-image
   _VERSION: staging
 
 options:
@@ -246,7 +248,7 @@ steps:
       - --min-instances=0
       - --max-instances=1
       - --memory=512Mi
-      - --set-env-vars=GCS_BUCKET_NAME=$_GCS_BUCKET,GCP_PROJECT_ID=$_PROJECT_ID,PUBSUB_INVOKER_SA=$_PUBSUB_SA,GEMINI_DEFAULT_MODEL=$_TEXT_MODEL,GEMINI_IMAGE_MODEL=$_IMAGE_MODEL
+      - --set-env-vars=GCS_BUCKET_NAME=$_GCS_BUCKET,GCP_PROJECT_ID=$_PROJECT_ID,PUBSUB_INVOKER_SA=$_PUBSUB_SA,GEMINI_DEFAULT_MODEL=$_TEXT_MODEL,GEMINI_IMAGE_MODEL=$_IMAGE_MODEL,GEMINI_STEP_IMAGE_MODEL=$_STEP_IMAGE_MODEL
       - --set-secrets=GOOGLE_API_KEY=GOOGLE_API_KEY_STAGING:latest,FLASK_SECRET_KEY=FLASK_SECRET_KEY_STAGING:latest,GOOGLE_CLIENT_ID=GOOGLE_CLIENT_ID_STAGING:latest,GOOGLE_CLIENT_SECRET=GOOGLE_CLIENT_SECRET_STAGING:latest,DATABASE_URL=DATABASE_URL_STAGING:latest
       - --set-cloudsql-instances=$_CLOUDSQL
       - --labels=service=flask-backend-staging,environment=staging
