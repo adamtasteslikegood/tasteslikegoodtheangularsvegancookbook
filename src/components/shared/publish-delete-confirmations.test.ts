@@ -294,7 +294,9 @@ describe('dialog templates', () => {
   it('keeps Unpublish disabled until the checkbox is ticked', () => {
     const src = read('./unpublish-confirm.component.ts');
     expect(src).toContain('Unpublish this recipe anyway');
-    expect(src).toMatch(/\(click\)="confirmed\.emit\(\)"\s+\[disabled\]="!acknowledged\(\)"/);
+    expect(src).toMatch(
+      /\(click\)="confirmed\.emit\(\)"\s+\[disabled\]="!acknowledged\(\) \|\| checkingPublication\(\)"/
+    );
   });
 
   it('traps and restores focus for both new dialogs', () => {

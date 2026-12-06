@@ -283,7 +283,9 @@ export function recipeWithServerIdentity(recipe: Recipe, body: unknown): Recipe 
   if (typeof body !== 'object' || body === null) return recipe;
   const row = body as Record<string, unknown>;
   let serverSlug = recipe.slug;
-  if (typeof row['slug'] === 'string' && row['slug']) {
+  if (row['slug'] === null) {
+    serverSlug = undefined;
+  } else if (typeof row['slug'] === 'string' && row['slug']) {
     serverSlug = row['slug'];
   }
 
@@ -329,7 +331,7 @@ export function recipeWithServerIdentity(recipe: Recipe, body: unknown): Recipe 
   }
   return {
     ...recipe,
-    ...(serverSlug ? { slug: serverSlug } : {}),
+    slug: serverSlug,
     sourceRecipeId: serverSourceRecipeId,
     ...(hasServerFirstPublishedAt ? { first_published_at: serverFirstPublishedAt } : {}),
     origin: serverOrigin,

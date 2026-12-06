@@ -197,6 +197,48 @@ export class PersistenceService {
     }
   }
 
+  async readRecipePublication(
+    recipeId: string
+  ): Promise<Pick<
+    Recipe,
+    | 'is_public'
+    | 'slug'
+    | 'is_canonical'
+    | 'origin'
+    | 'sourceSlug'
+    | 'sourceRecipeId'
+    | 'first_published_at'
+  > | null> {
+    try {
+      const res = await this._fetch(`/api/recipes/${encodeURIComponent(recipeId)}`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) return null;
+      const row: RecipeRow = await res.json();
+      if (
+        row?.id !== recipeId ||
+        !row.data ||
+        typeof row.is_public !== 'boolean' ||
+        typeof row.is_canonical !== 'boolean' ||
+        !(row.slug === null || typeof row.slug === 'string')
+      ) {
+        return null;
+      }
+      return {
+        is_public: row.is_public,
+        slug: row.slug ?? undefined,
+        is_canonical: row.is_canonical,
+        origin: row.origin ?? undefined,
+        sourceSlug: row.source_slug ?? row.data.sourceSlug,
+        sourceRecipeId: row.source_recipe_id ?? undefined,
+        first_published_at: row.first_published_at,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * KAN-289 — server first, then the local recycle bin, and only on success.
    *

@@ -1,4 +1,4 @@
-import { computed, inject, signal } from '@angular/core';
+import { Directive, Injector, computed, effect, inject, signal, untracked } from '@angular/core';
 import { AuthService } from '../../services/auth.service';
 import { PersistenceService } from '../../services/persistence.service';
 import { GeminiService } from '../../services/gemini.service';
@@ -48,6 +48,7 @@ export { NOT_GENERATED_PUBLISH_REFUSAL, PublishSyncError, publishFailureMessage 
  * subclasses need no constructor boilerplate and no Angular decorator is
  * required here.
  */
+@Directive({ host: { '(window:focus)': 'refreshPublication()' } })
 export abstract class RecipeViewBase {
   readonly authService = inject(AuthService);
   protected readonly persistenceService = inject(PersistenceService);
@@ -75,6 +76,112 @@ export abstract class RecipeViewBase {
     const user = this.authService.currentUser();
     return !!user && user.isGuest === false;
   });
+
+  private readonly recipeId = computed(() => this.recipe()?.id);
+  private readonly injector = inject(Injector);
+  private readonly publishAccountId = computed(() => {
+    const user = this.authService.currentUser();
+    return user && !user.isGuest && !this.authService.authLoading() ? user.id : undefined;
+  });
+  private readonly publicationSync = signal<{
+    recipeId: string;
+    accountId: string;
+    status: 'pending' | 'failed' | 'ready';
+  } | null>(null);
+  private publicationViewActive = false;
+  readonly publishing = signal(false);
+  readonly publicationStatus = computed(() => {
+    const sync = this.publicationSync();
+    return sync && sync.recipeId === this.recipeId() && sync.accountId === this.publishAccountId()
+      ? sync.status
+      : 'pending';
+  });
+
+  ngOnInit() {
+    this.publicationViewActive = true;
+    effect(
+      () => {
+        this.recipeId();
+        this.publishAccountId();
+        untracked(() => {
+          this.unpublishCandidate.set(null);
+          this.publicationSync.set(null);
+          void this.refreshPublication();
+        });
+      },
+      { injector: this.injector }
+    );
+  }
+
+  ngOnDestroy() {
+    this.publicationViewActive = false;
+    this.unpublishCandidate.set(null);
+    this.publicationSync.set(null);
+  }
+
+  async refreshPublication() {
+    const recipeId = this.recipeId();
+    const accountId = this.publishAccountId();
+    if (!recipeId || !accountId || this.publishing()) return;
+
+    const request = { recipeId, accountId, status: 'pending' } as const;
+    this.publicationSync.set(request);
+    const publication = await this.persistenceService.readRecipePublication(recipeId);
+    const current = this.recipe();
+    if (
+      this.publicationSync() !== request ||
+      current?.id !== recipeId ||
+      this.publishAccountId() !== accountId
+    )
+      return;
+
+    if (!publication) {
+      this.unpublishCandidate.set(null);
+      this.publicationSync.set({ ...request, status: 'failed' });
+      return;
+    }
+
+    if (
+      (current.is_public === true) !== publication.is_public ||
+      current.slug !== publication.slug
+    ) {
+      this.unpublishCandidate.set(null);
+      this.toastService.show('Publication status changed on the server.');
+    }
+    this.recipe.set({ ...current, ...publication });
+    const saved = this.authService.currentUser()?.savedRecipes.find((r) => r.id === recipeId);
+    if (saved) this.authService.saveRecipe({ ...saved, ...publication });
+    this.publicationSync.set({ ...request, status: 'ready' });
+    return true;
+  }
+
+  async requestPublishToggle(renderedRecipe: Recipe, confirmed = false) {
+    if (this.publicationStatus() !== 'ready' || this.publishing()) return;
+    if (!(await this.refreshPublication())) return;
+    const current = this.recipe();
+    if (
+      this.publicationStatus() !== 'ready' ||
+      !current ||
+      current.id !== renderedRecipe.id ||
+      current.is_public !== renderedRecipe.is_public ||
+      current.slug !== renderedRecipe.slug
+    )
+      return;
+    if (confirmed && this.unpublishCandidate() !== renderedRecipe) return;
+    if (confirmed) this.unpublishCandidate.set(null);
+    await this.togglePublic(current, confirmed);
+  }
+
+  publicationNotice(recipe: Recipe): string {
+    const kind = publishToggleKind(recipe);
+    if (kind === 'manual' && recipe.origin === 'manual') {
+      return 'This recipe was entered manually. Only recipes generated here can have a public page.';
+    }
+    if (kind === 'source') {
+      return 'Saved from a public recipe — this copy stays private to your personal cookbook.';
+    }
+    return kind === 'manual' ? NOT_GENERATED_PUBLISH_REFUSAL : '';
+  }
 
   scaledIngredients = computed(() =>
     scaleRecipeIngredients(this.recipe(), this.servingsMultiplier())
@@ -245,9 +352,14 @@ export abstract class RecipeViewBase {
   readonly unpublishCandidate = signal<Recipe | null>(null);
 
   async confirmUnpublish() {
-    const recipe = this.unpublishCandidate();
-    this.unpublishCandidate.set(null);
-    if (recipe) await this.togglePublic(recipe, true);
+    const candidate = this.unpublishCandidate();
+    if (!candidate) return;
+    if (this.publicationViewActive || this.publicationSync()) {
+      await this.requestPublishToggle(candidate, true);
+    } else {
+      this.unpublishCandidate.set(null);
+      await this.togglePublic(candidate, true);
+    }
   }
 
   cancelUnpublish() {
@@ -302,13 +414,14 @@ export abstract class RecipeViewBase {
     // -N suffix), so no client-side guess: the View link appears once the
     // sync merges the server's answer back.
     const updated: Recipe = { ...recipe, is_public: nextState };
+    this.publishing.set(true);
     if (this.recipe()?.id === recipe.id) {
       this.recipe.set(updated);
     }
 
     try {
       const outcome = await this.persistenceService.saveRecipeDetailed(updated);
-      if (!outcome.ok) {
+      if (!outcome.ok || outcome.noSession) {
         throw new PublishSyncError(outcome.refusal ?? 'sync');
       }
       // Adopt the server-authoritative row (slug included) into the viewed
@@ -317,8 +430,8 @@ export abstract class RecipeViewBase {
       if (fresh && this.recipe()?.id === recipe.id) {
         this.recipe.set(fresh);
       }
-      if (!nextState) {
-        this.toastService.show(unpublishSuccessMessage(recipe.slug));
+      if (!nextState && fresh?.is_public !== true) {
+        this.toastService.show(unpublishSuccessMessage(fresh?.slug ?? recipe.slug));
       }
     } catch (err) {
       console.error('Failed to toggle public state:', err);
@@ -331,6 +444,9 @@ export abstract class RecipeViewBase {
       this.toastService.show(
         publishFailureMessage(err instanceof PublishSyncError ? err.refusal : 'sync', nextState)
       );
+    } finally {
+      this.publishing.set(false);
+      if (this.publicationViewActive) void this.refreshPublication();
     }
   }
 
@@ -343,10 +459,20 @@ export abstract class RecipeViewBase {
   readonly instructionText = formatInstructionText;
 
   publishTogglePending(): boolean {
-    return this.persistenceService.publishStateSync() === 'pending';
+    return (
+      this.publishing() ||
+      (this.publicationViewActive || this.publicationSync()
+        ? this.publicationStatus() !== 'ready'
+        : this.persistenceService.publishStateSync() === 'pending')
+    );
   }
 
   publishToggleTitle(recipe: Recipe): string {
+    if (this.publicationSync() && this.publicationStatus() === 'failed') {
+      return 'Could not verify publication status';
+    }
+    if (this.publicationSync() && this.publishTogglePending())
+      return 'Checking publication status…';
     return publishToggleTitleFor(recipe, this.publishTogglePending());
   }
 
