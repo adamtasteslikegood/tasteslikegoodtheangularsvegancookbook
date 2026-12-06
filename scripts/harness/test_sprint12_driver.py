@@ -434,6 +434,17 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
                     any("build-pr" in c and "--released" in c for c in cmds), cmds
                 )
 
+    def test_replan_priority_is_encoded_in_the_task_dag(self):
+        # Feedback (including its companion fixes) ships first. The four
+        # overlapping public_seo tasks then run in the recorded order, and the
+        # tag-hub task waits until that rich-results chain is complete.
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+        self.assertLessEqual({"T1", "T6", "T10", "T23"}, set(by_id["T20"]["depends_on"]))
+        self.assertEqual(by_id["T21"]["depends_on"], ["T0", "T20"])
+        self.assertEqual(by_id["T22"]["depends_on"], ["T0", "T21"])
+        self.assertEqual(by_id["T9"]["depends_on"], ["T0", "T22"])
+        self.assertEqual(by_id["T7"]["depends_on"], ["T0", "T9"])
+
     def test_refactor_task_no_longer_runs_the_structural_gate(self):
         # Adam, 2026-12-06: the refactor is done and the check is removed,
         # because the code has evolved since the promotion.
