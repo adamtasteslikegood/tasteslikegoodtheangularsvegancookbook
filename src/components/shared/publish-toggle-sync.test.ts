@@ -139,13 +139,17 @@ describe('publish toggle synchronization', () => {
   });
 
   it('accepts regressions and ignores a late older response after focus', async () => {
-    const initial = recipe({ is_public: true, slug: 'old' });
+    const initial = recipe({ is_public: true, slug: 'old', sourceSlug: 'old' });
     const { host, saveRecipe } = setup(initial);
     const older = deferred<Response>();
     const newer = deferred<Response>();
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+      vi
+        .fn()
+        .mockReturnValueOnce(older.promise)
+        .mockReturnValueOnce(newer.promise)
+        .mockResolvedValueOnce(row(initial, { is_public: false, slug: null }))
     );
     const first = host.refreshPublication();
     const focus = host.refreshPublication();
@@ -156,9 +160,55 @@ describe('publish toggle synchronization', () => {
 
     expect(host.recipe()?.is_public).toBe(false);
     expect(host.recipe()?.slug).toBeUndefined();
+    expect(host.publicLinkKind(host.recipe()!)).toBeNull();
+    expect(host.publishToggleKind(host.recipe()!)).toBe('normal');
     expect(saveRecipe).toHaveBeenCalledTimes(1);
+    await host.refreshPublication();
+    expect(host.publicLinkKind(host.recipe()!)).toBeNull();
   });
 
+  it('uses the same provenance as hydration and preserves omitted publication history', async () => {
+    const initial = recipe({ first_published_at: '2026-10-01T00:00:00Z' });
+    const { host, saveRecipe } = setup(initial);
+    const serverData = recipe({
+      origin: 'saved',
+      sourceSlug: 'blob-slug',
+      sourceRecipeId: 'source-id',
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        row(serverData, {
+          origin: null,
+          source_slug: 'different-column-slug',
+        })
+      )
+    );
+    await host.refreshPublication();
+
+    const expected = {
+      origin: 'saved',
+      sourceSlug: 'blob-slug',
+      sourceRecipeId: 'source-id',
+      first_published_at: initial.first_published_at,
+    };
+    expect(host.recipe()).toMatchObject(expected);
+    expect(saveRecipe).toHaveBeenCalledWith(expect.objectContaining(expected));
+  });
+
+  it('preserves real source provenance when the server clears the owned slug', async () => {
+    const initial = recipe({
+      slug: 'old',
+      sourceSlug: 'old',
+      sourceRecipeId: 'source-id',
+      origin: 'saved',
+    });
+    const { host } = setup(initial);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(row(initial, { slug: null })));
+    await host.refreshPublication();
+    expect(host.recipe()?.slug).toBeUndefined();
+    expect(host.publicLinkKind(host.recipe()!)).toBe('source');
+  });
   it('keeps the last known state on failure and allows a retry', async () => {
     const initial = recipe({ is_public: true, slug: 'old' });
     const { host, saveRecipeDetailed } = setup(initial);

@@ -12,7 +12,7 @@ import {
   publishToggleKind,
 } from '../../utils/public-link';
 import { slugFromTitle } from '../../utils/slug';
-import { adoptImagePipelineFields } from '../../utils/recipe-row';
+import { adoptImagePipelineFields, withoutLegacySelfSource } from '../../utils/recipe-row';
 import type { Recipe } from '../../recipe.types';
 import {
   NOT_GENERATED_PUBLISH_REFUSAL,
@@ -148,9 +148,11 @@ export abstract class RecipeViewBase {
       this.unpublishCandidate.set(null);
       this.toastService.show('Publication status changed on the server.');
     }
-    this.recipe.set({ ...current, ...publication });
+    const fields = withoutLegacySelfSource(current.slug, publication);
+    this.recipe.set({ ...current, ...fields });
     const saved = this.authService.currentUser()?.savedRecipes.find((r) => r.id === recipeId);
-    if (saved) this.authService.saveRecipe({ ...saved, ...publication });
+    if (saved)
+      this.authService.saveRecipe({ ...saved, ...withoutLegacySelfSource(saved.slug, fields) });
     this.publicationSync.set({ ...request, status: 'ready' });
     return true;
   }

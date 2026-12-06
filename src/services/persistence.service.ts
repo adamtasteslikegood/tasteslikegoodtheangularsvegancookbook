@@ -2,7 +2,12 @@ import { Injectable, effect, signal, untracked, inject } from '@angular/core';
 import { AuthService } from './auth.service';
 import { Recipe } from '../recipe.types';
 import { Cookbook, User } from '../auth.types';
-import { adoptImagePipelineFields, recipeFromRow, RecipeRow } from '../utils/recipe-row';
+import {
+  adoptImagePipelineFields,
+  recipeFromRow,
+  RecipeRow,
+  withoutLegacySelfSource,
+} from '../utils/recipe-row';
 import {
   beginMembershipOp,
   DELETE_CANONICAL_LOCK_REFUSAL,
@@ -225,15 +230,24 @@ export class PersistenceService {
       ) {
         return null;
       }
-      return {
-        is_public: row.is_public,
-        slug: row.slug ?? undefined,
-        is_canonical: row.is_canonical,
-        origin: row.origin ?? undefined,
-        sourceSlug: row.source_slug ?? row.data.sourceSlug,
-        sourceRecipeId: row.source_recipe_id ?? undefined,
-        first_published_at: row.first_published_at,
-      };
+      const {
+        is_public,
+        slug,
+        is_canonical,
+        origin,
+        sourceSlug,
+        sourceRecipeId,
+        first_published_at,
+      } = recipeFromRow(row);
+      return withoutLegacySelfSource(row.data.slug, {
+        is_public,
+        slug,
+        is_canonical,
+        origin,
+        sourceSlug,
+        sourceRecipeId,
+        ...('first_published_at' in row ? { first_published_at } : {}),
+      });
     } catch {
       return null;
     }

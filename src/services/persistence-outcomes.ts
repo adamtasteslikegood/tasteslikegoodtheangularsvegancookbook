@@ -1,5 +1,6 @@
 import { Cookbook, User } from '../auth.types';
 import { Recipe } from '../recipe.types';
+import { withoutLegacySelfSource } from '../utils/recipe-row';
 
 /**
  * Why a save did not land (KAN-155).
@@ -329,14 +330,14 @@ export function recipeWithServerIdentity(recipe: Recipe, body: unknown): Recipe 
   ) {
     return recipe;
   }
-  return {
+  return withoutLegacySelfSource(recipe.slug, {
     ...recipe,
     slug: serverSlug,
     sourceRecipeId: serverSourceRecipeId,
     ...(hasServerFirstPublishedAt ? { first_published_at: serverFirstPublishedAt } : {}),
     origin: serverOrigin,
     ...(serverIsPublic === undefined ? {} : { is_public: serverIsPublic }),
-  };
+  });
 }
 
 /** KAN-289 — what the kitchen needs to know after asking to delete a recipe. */
