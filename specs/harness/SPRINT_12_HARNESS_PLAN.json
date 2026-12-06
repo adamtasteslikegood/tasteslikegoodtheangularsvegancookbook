@@ -285,7 +285,7 @@
       "depends_on": ["T0", "T23"],
       "skill": "senior-backend",
       "skill_path": "engineering-team/skills/senior-backend/SKILL.md",
-      "objective": "Fix Flask JSON body parsing in `POST /api/recipes` and sibling write routes so malformed or non-JSON request bodies return HTTP 400 with a JSON error payload instead of HTTP 500.",
+      "objective": "Fix Flask JSON body parsing in `POST /api/recipes` and sibling write routes so malformed or non-JSON request bodies return HTTP 400 with a JSON error payload instead of HTTP 500. Re-plan 2026-12-06 (Adam): ships in the feedback release with S1, so the build check is the released form.",
       "suggested_tools": ["pytest"],
       "verification": [
         {
@@ -294,7 +294,7 @@
           "kind": "board"
         },
         {
-          "cmd": "python3 scripts/harness/sprint12_artifact.py build-pr --repo backend --key KAN-426",
+          "cmd": "python3 scripts/harness/sprint12_artifact.py build-pr --repo backend --key KAN-426 --released",
           "expect_exit": 0,
           "kind": "artifact"
         },
@@ -309,7 +309,7 @@
           "kind": "manual-evidence"
         }
       ],
-      "done_when": "Malformed JSON bodies on recipe write routes return 400 with JSON error payload, pytest coverage is merged, and KAN-426 / RCP-S12-S6 are Done.",
+      "done_when": "Malformed JSON bodies on recipe write routes return 400 with JSON error payload, pytest coverage is merged, the fix is in the feedback release, and KAN-426 / RCP-S12-S6 are Done.",
       "max_attempts": 3,
       "status": "pending"
     },
@@ -445,7 +445,7 @@
       "depends_on": ["T0", "T23"],
       "skill": "senior-frontend",
       "skill_path": "engineering-team/skills/senior-frontend/SKILL.md",
-      "objective": "Enlarge the `/browse` header and footer page-number nav tap targets (`nav[aria-label=\"Pages, top\"]` and bottom pagination) to at least `24x24 CSS px` on a `375x812` phone viewport without horizontal overflow.",
+      "objective": "Enlarge the `/browse` header and footer page-number nav tap targets (`nav[aria-label=\"Pages, top\"]` and bottom pagination) to at least `24x24 CSS px` on a `375x812` phone viewport without horizontal overflow. Re-plan 2026-12-06 (Adam): built in both repositories (Backend #488, cookbook #3862) and ships in the feedback release with S1, so both halves are checked in the released form.",
       "suggested_tools": ["pytest"],
       "verification": [
         {
@@ -454,7 +454,12 @@
           "kind": "board"
         },
         {
-          "cmd": "python3 scripts/harness/sprint12_artifact.py build-pr --repo backend --key KAN-421",
+          "cmd": "python3 scripts/harness/sprint12_artifact.py build-pr --repo backend --key KAN-421 --released",
+          "expect_exit": 0,
+          "kind": "artifact"
+        },
+        {
+          "cmd": "python3 scripts/harness/sprint12_artifact.py build-pr --repo cookbook --key KAN-421 --released",
           "expect_exit": 0,
           "kind": "artifact"
         },
@@ -464,7 +469,7 @@
           "kind": "manual-evidence"
         }
       ],
-      "done_when": "Every `/browse` page-number link renders `>= 24x24 CSS px` on a 375px phone viewport without horizontal overflow, and KAN-421 / RCP-S12-S10 are Done.",
+      "done_when": "Every `/browse` page-number link renders `>= 24x24 CSS px` on a 375px phone viewport without horizontal overflow, both halves are in the feedback release, and KAN-421 / RCP-S12-S10 are Done.",
       "max_attempts": 3,
       "status": "pending"
     },
@@ -982,6 +987,12 @@
     "checks": "Board checks require Done. A build PR is proven by scripts/harness/sprint12_artifact.py (exact key in the title of a merged build-type PR into dev; --released: in the newest release tag, which is what deploys), never by a fuzzy PR search. T23 no longer runs refactor_hard_gate.py: the code has evolved since the promotion.",
     "freeze": "Adam's 2026-12-06 instruction to finish feedback and the rich-results engine overrides the charter's fix-only freeze from 2026-11-06.",
     "order": "The rich-results tasks (T20, T21, T22, T9) and T7 each depend on the feedback release (T1, T6, T10) and on nothing among themselves. They are built in parallel as stacked PRs that ship together; the order S20, S19, S18, S9, then S7 is the order of work, not a gate.",
-    "skills": "Every `skill` names a skill in the claude-code-skills marketplace (adamtasteslikegood/alirez-claude-skills), and `skill_path` is that skill's SKILL.md relative to the repository root, the same on every machine. The retired gstack `investigate` skill (dropped upstream on 2026-11-07, no replacement) is replaced by senior-backend, senior-frontend or senior-devops according to what the task builds."
+    "skills": "Every `skill` names a skill in the claude-code-skills marketplace, and `skill_path` is that skill's SKILL.md relative to the root of the marketplace repository named in `skills_source` (not this repository), so it is the same on every machine. The retired gstack `investigate` skill (dropped upstream on 2026-11-07, no replacement) is replaced by senior-backend, senior-frontend or senior-devops according to what the task builds.",
+    "skills_source": {
+      "repo": "adamtasteslikegood/alirez-claude-skills",
+      "commit": "0241f43765572f15146fcef692defbf96d473f37",
+      "marketplace": "claude-code-skills",
+      "check": "HARNESS_SKILLS_ROOT=<checkout of repo at commit> python3 -m unittest scripts/harness/test_sprint12_driver.py resolves every skill_path and reads its SKILL.md"
+    }
   }
 }

@@ -368,7 +368,6 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
             "T6",
             "T7",
             "T9",
-            "T10",
             "T11",
             "T12",
             "T14",
@@ -435,6 +434,28 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
                     any("build-pr" in c and "--released" in c for c in cmds), cmds
                 )
 
+    def test_the_feedback_release_is_checked_for_each_fix_that_ships_in_it(self):
+        # S6 and S10 ship in the feedback release with S1, and five tasks
+        # wait for all three. T1's release check covers only PRs titled
+        # KAN-356, so each companion proves its own release: S6 in Backend,
+        # S10 in both repositories it was built in.
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+        build = "python3 scripts/harness/sprint12_artifact.py build-pr --repo %s --key %s --released"
+        for tid, repo, key in (
+            ("T6", "backend", "KAN-426"),
+            ("T10", "backend", "KAN-421"),
+            ("T10", "cookbook", "KAN-421"),
+        ):
+            with self.subTest(tid=tid, repo=repo):
+                self.assertIn(build % (repo, key), [c["cmd"] for c in by_id[tid]["verification"]])
+        # No surviving task proves a build by "merged into dev" alone.
+        for task in self.plan["tasks"]:
+            if task.get("carried_to"):
+                continue
+            for check in task["verification"]:
+                if "build-pr" in check["cmd"]:
+                    self.assertIn("--released", check["cmd"], task["id"])
+
     def test_release_settings_are_read_at_the_release_tag(self):
         # What a release deploys with is checked in cloudbuild.yaml at the
         # release tag, by exact value: the moderator list and the switched-off
@@ -490,6 +511,25 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
             self.assertNotIn("/home/", path, task["id"])
             self.assertTrue(
                 path.endswith("/skills/%s/SKILL.md" % skill), "%s: %s" % (task["id"], path)
+            )
+
+    def test_skill_paths_resolve_in_the_marketplace_repository(self):
+        # skill_path is relative to the marketplace repository the plan names
+        # in replan.skills_source, not to this repository. CI has no checkout
+        # of it, so this resolves the paths only when HARNESS_SKILLS_ROOT
+        # points at one; the shape of the locator is always checked.
+        source = self.plan["replan"]["skills_source"]
+        self.assertRegex(source["repo"], r"^[\w.-]+/[\w.-]+$")
+        self.assertRegex(source["commit"], r"^[0-9a-f]{40}$")
+        root = os.environ.get("HARNESS_SKILLS_ROOT")
+        if not root:
+            self.skipTest("HARNESS_SKILLS_ROOT is not set")
+        for task in self.plan["tasks"]:
+            skill_md = Path(root) / task["skill_path"]
+            self.assertTrue(skill_md.is_file(), "%s: %s" % (task["id"], skill_md))
+            head = skill_md.read_text(encoding="utf-8").split("---")[1]
+            self.assertRegex(
+                head, r'(?m)^name:\s*"?%s"?\s*$' % task["skill"], task["id"]
             )
 
     def test_s18_checks_the_backend_default_by_value(self):
