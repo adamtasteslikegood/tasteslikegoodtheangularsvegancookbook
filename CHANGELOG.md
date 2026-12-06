@@ -11,7 +11,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Prepared for staging as tag `staging-v0.8.3-beta`: the release candidate for v0.8.0. It is not
 on staging until it is deployed there, by a `staging-v0.8.3-beta` tag push or a
 `staging-deploy.yml` dispatch from `dev`, and that deploy is checked by content. The last beta,
-`staging-v0.8.2-beta`, ran a Backend 27 commits older. Backend pointer at `08494ce` (Backend
+`staging-v0.8.2-beta`, ran a Backend 29 commits older. Backend pointer at `b0fbdca` (Backend
 `dev`), the head the v0.8.0 promotion will take.
 
 ### Fixed
@@ -20,6 +20,9 @@ on staging until it is deployed there, by a `staging-v0.8.3-beta` tag push or a
   marked the cook's account as trusted, so their later notes skipped review while the entry
   stayed hidden. The moderator now shows the entry again first. Two moderation actions on the
   same entry run one after the other (Backend `403b50c`).
+- Hiding an entry revokes the cook’s trust even if another moderation request just approved
+  it. The service re-reads and locks the cook’s account after locking the entry (Backend #508,
+  KAN-356).
 
 ### Changed
 
@@ -38,8 +41,8 @@ on staging until it is deployed there, by a `staging-v0.8.3-beta` tag push or a
   name, as they do in v0.7.5. The Backend code for "Tasteslikegood - classic" ships but does
   nothing until that setting names an account. Staging had it set to `2` for the two earlier
   betas.
-- Backend pointer moved from `1d22354` to `08494ce` (Backend `dev` tip). Besides the two
-  feedback changes above it carries gunicorn 27.0.1 (from 26.2.0), cachetools 8.0.2 (from
+- Backend pointer moved from `1d22354` to `b0fbdca` (Backend `dev` tip). Besides the feedback
+  changes above it carries gunicorn 27.0.1 (from 26.2.0), cachetools 8.0.2 (from
   7.2.8), ddtrace 4.17.1, google-auth 2.62.2, google-api-python-client 2.202.0,
   python-multipart 0.0.34 and pandas 3.1.1, with SQLAlchemy kept at 2.0 (2.0.57) for psycopg2;
   the uv build image 0.13.13; and CI changes that do not reach the image. The release pin is
