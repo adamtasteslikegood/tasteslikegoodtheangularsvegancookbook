@@ -16,7 +16,7 @@ cannot drift again. What remains here is the delta for non-Claude agents
 These sections describe Claude Code specifics and do not apply verbatim:
 
 - **gstack** — the `/browse`, `/gstack-ship`, `/review` … table in `CLAUDE.md` uses
-  Claude Code's unprefixed slash commands and `Skill` tool. Use the host-specific
+  Claude Code's slash-command names (mostly unprefixed; `gstack-ship` is the\n  exception) and `Skill` tool. Use the host-specific
   install and skill-loading instructions below instead.
 - **Startup (agent sessions)** — `.mcp.json` auto-spawn is Claude Code behaviour.
   The PM daemon facts in that section (watcher singleton, "expect many
