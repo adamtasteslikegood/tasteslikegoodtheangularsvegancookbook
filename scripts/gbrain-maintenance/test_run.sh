@@ -22,6 +22,8 @@ if printf '%s\n' "$@" | grep -qx 'cmd=true'; then
   exit 0
 fi
 printf '%s\n' "$@" >"$ARGV_FILE"
+# Record how many wake probes had been sent when the real exec went out.
+cat "$PROBE_COUNT" 2>/dev/null >"$ARGV_FILE.probes_before" || echo 0 >"$ARGV_FILE.probes_before"
 while [ $# -gt 0 ]; do
   if [ "$1" = -o ]; then printf "$BODY" >"$2"; shift; fi
   shift
@@ -65,6 +67,10 @@ check "connection dropped mid-run" '\001working\n'                     56 skippe
 check "empty 200 body"             ''                                  0  skipped
 # Cold boot: the probe gets 503s (or a network failure) before the sprite answers.
 check "wakes after 3 failed probes" '\001EXIT=0\n\003\000'      0  sprite   "503 000 503 200"
+# All three failures must be retried before the real exec is sent.
+if [ "$(cat "$tmp/probes")" = 4 ] && [ "$(cat "$tmp/argv.probes_before")" = 4 ]; then
+  echo "ok   real exec sent only after the 4th probe answered 200"
+else echo "FAIL probes=$(cat "$tmp/probes"), probes before real exec=$(cat "$tmp/argv.probes_before")"; fail=1; fi
 WAKE_MAX=0 check "never wakes"     '\001EXIT=0\n\003\000'      0  fallback "503"
 # A bad token or wrong sprite is not retried: one probe, then the fallback.
 check "bad token (probe 401)"      '\001EXIT=0\n\003\000'      0  fallback "401 200"
