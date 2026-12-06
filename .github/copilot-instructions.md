@@ -244,7 +244,7 @@ Since v0.2, recipes can be published to a public server-rendered site (SEO-focus
 ### Flask Backend (API + AI + Auth + DB)
 
 - Google OAuth via Flask sessions (server-side, not JWT).
-- Gemini recipe and image generation via the `google-genai` Python SDK. `gemini-3.8-flash` (text) and `gemini-nano-banana-2.1` (images, Nano Banana 2.1) are pinned via `GEMINI_DEFAULT_MODEL`/`GEMINI_IMAGE_MODEL` in `cloudbuild.yaml`. The `Backend/config.py` defaults name the same pair (Backend #323, shipped in v0.5.0), so an unset env var cannot silently yield an older model; the pins are a second line of defence.
+- Gemini recipe and image generation via the `google-genai` Python SDK. `gemini-3.8-flash` (text), `gemini-nano-banana-2.1` (hero images, Nano Banana 2.1) and `gemini-3.1-flash-lite-image` (step sketches, Nano Banana 2 Lite) are pinned via `GEMINI_DEFAULT_MODEL`/`GEMINI_IMAGE_MODEL`/`GEMINI_STEP_IMAGE_MODEL` in `cloudbuild.yaml`. The `Backend/config.py` defaults name the same three as `DEFAULT_MODEL`, `IMAGE_MODEL` and `STEP_IMAGE_MODEL`, so an unset env var cannot silently yield an older model; the pins are a second line of defence.
 - `/api/generate` and `/api/generate_image` live in `blueprints/generation_api_bp.py` (`generation_bp.py` is legacy HTML-form helpers, not the JSON API).
 - CRUD for recipes and collections (cookbooks) in Cloud SQL.
 - Modular architecture: blueprints, repositories, services, models. `Backend/CLAUDE.md` is the authoritative Backend reference.
