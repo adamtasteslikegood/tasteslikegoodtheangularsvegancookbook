@@ -269,6 +269,23 @@ class ReleaseConfigTests(unittest.TestCase):
             ["line 1 sets FEEDBACK_MODERATOR_EMAILS=(empty)"],
         )
 
+    def test_a_comma_list_is_one_value(self):
+        # BRAND_AUTHOR_USER_IDS is a list: 0,2 would turn the brand name on
+        # for user 2 and must not read as 0.
+        listed = "      - --set-env-vars=A=1,BRAND_AUTHOR_USER_IDS=0,2,OTHER=1\n"
+        self.assertEqual(
+            artifact.setting_problems(listed, "BRAND_AUTHOR_USER_IDS", "0"),
+            ["line 1 sets BRAND_AUTHOR_USER_IDS=0,2"],
+        )
+        self.assertEqual(artifact.setting_problems(listed, "BRAND_AUTHOR_USER_IDS", "0,2"), [])
+        single = "      - --set-env-vars=BRAND_AUTHOR_USER_IDS=0,OTHER=1\n"
+        self.assertEqual(artifact.setting_problems(single, "BRAND_AUTHOR_USER_IDS", "0"), [])
+        last = "      - --set-env-vars=OTHER=1,BRAND_AUTHOR_USER_IDS=0,\n"
+        self.assertEqual(
+            artifact.setting_problems(last, "BRAND_AUTHOR_USER_IDS", "0"),
+            ["line 1 sets BRAND_AUTHOR_USER_IDS=0,"],
+        )
+
     def test_an_absent_setting_and_a_commented_one_both_fail(self):
         # Absent is not off: Backend defaults BRAND_AUTHOR_USER_IDS to "1".
         self.assertEqual(

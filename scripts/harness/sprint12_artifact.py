@@ -245,7 +245,12 @@ def build_pr(repo_kind, key, released=False, runner=run, root=REPO_ROOT, out=pri
 
 def setting_problems(text, name, value, on_lines_with=None):
     """Why ``text`` does not set ``name`` to ``value`` everywhere it should."""
-    token = re.compile(r"(?<![A-Za-z0-9_])%s=([^,\s\"']*)" % re.escape(name))
+    # A comma ends the value only where it starts the next NAME= assignment:
+    # ``IDS=0,2`` is the value ``0,2``, and ``IDS=0,OTHER=1`` is ``0``.
+    token = re.compile(
+        r"(?<![A-Za-z0-9_])%s=((?:[^,\s\"']|,(?![A-Za-z_][A-Za-z0-9_]*=))*)"
+        % re.escape(name)
+    )
     problems, seen, anchored = [], 0, 0
     for number, line in enumerate(text.splitlines(), 1):
         if line.lstrip().startswith("#"):
