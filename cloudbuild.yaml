@@ -263,9 +263,11 @@ steps:
   # for a trial on three recipes, then `--args=scripts/backfill_step_images.py`
   # for the rest. A run is resumable: steps that have a sketch are skipped.
   # Four hours covers the first full run (about 1,100 steps at 6 to 8 seconds).
+  # It waits for the migration: the script reads recipe_step_image, so the Job
+  # must not move to an image whose schema is not there yet.
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk
     id: 'Deploy Step Sketch Backfill Job'
-    waitFor: ['Push Flask Backend Image']
+    waitFor: ['Execute Migrate Job']
     entrypoint: gcloud
     args:
       - run
