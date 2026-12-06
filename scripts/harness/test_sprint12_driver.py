@@ -10,6 +10,7 @@ and that ``SPRINT_12_HARNESS_PLAN.json`` stays in lockstep with
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -476,6 +477,60 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
         )
         manual = [c["cmd"] for c in checks if c["kind"] == "manual-evidence"]
         self.assertTrue([c for c in manual if "Backfill report covering every published recipe" in c])
+
+    def test_every_task_names_a_live_skill_by_a_path_that_is_not_one_machine_s(self):
+        # The gstack `investigate` skill was retired upstream on 2026-11-07
+        # with no replacement, and the plan named it by a path under one
+        # person's home directory. A skill is named by its marketplace path.
+        for task in self.plan["tasks"]:
+            skill, path = task["skill"], task["skill_path"]
+            self.assertNotEqual(skill, "investigate", task["id"])
+            self.assertNotIn("gstack", path, task["id"])
+            self.assertFalse(path.startswith(("/", "~")), "%s: %s" % (task["id"], path))
+            self.assertNotIn("/home/", path, task["id"])
+            self.assertTrue(
+                path.endswith("/skills/%s/SKILL.md" % skill), "%s: %s" % (task["id"], path)
+            )
+
+    def test_s18_checks_the_backend_default_by_value(self):
+        # A mention of GEMINI_STEP_IMAGE_MODEL in config.py proves nothing
+        # about its default. The check evaluates config.STEP_IMAGE_MODEL with
+        # the variable unset; run here against stand-in config modules, it
+        # passes for the chosen model and fails for any other default.
+        import shlex
+        import subprocess
+
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+        cmds = [c["cmd"] for c in by_id["T20"]["verification"]]
+        self.assertFalse([c for c in cmds if "grep -q GEMINI_STEP_IMAGE_MODEL Backend/config.py" in c])
+        prefix = "cd Backend && env -u GEMINI_STEP_IMAGE_MODEL uv run python -c "
+        check = [c for c in cmds if c.startswith(prefix)]
+        self.assertEqual(len(check), 1, cmds)
+        (snippet,) = shlex.split(check[0][len(prefix):])
+
+        def run_with_default(default):
+            with tempfile.TemporaryDirectory() as tmp:
+                Path(tmp, "config.py").write_text(
+                    "import os\n"
+                    'STEP_IMAGE_MODEL = os.getenv("GEMINI_STEP_IMAGE_MODEL") or %r\n' % default,
+                    encoding="utf-8",
+                )
+                env = {k: v for k, v in os.environ.items() if k != "GEMINI_STEP_IMAGE_MODEL"}
+                return subprocess.run(
+                    [sys.executable, "-c", snippet], cwd=tmp, env=env, capture_output=True
+                ).returncode
+
+        self.assertEqual(run_with_default("gemini-3.1-flash-lite-image"), 0)
+        self.assertNotEqual(run_with_default("gemini-3.1-flash-lite-image-preview"), 0)
+        self.assertNotEqual(run_with_default("gemini-2.5-flash-image"), 0)
+
+    def test_s7_proves_a_hub_lists_only_its_own_tag(self):
+        # One-recipe and no-recipe tests pass for a hub that also lists
+        # recipes carrying some other tag. The own_tag test closes that.
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+        cmds = [c["cmd"] for c in by_id["T7"]["verification"] if c["kind"] == "artifact"]
+        for selector in ("tag_hub and one_recipe", "tag_hub and no_recipes", "tag_hub and own_tag"):
+            self.assertIn('cd Backend && uv run pytest -q -k "%s"' % selector, cmds)
 
     def test_feedback_first_is_the_only_order_the_task_dag_enforces(self):
         # Adam, 2026-12-06: feedback is the priority, so the rich-results

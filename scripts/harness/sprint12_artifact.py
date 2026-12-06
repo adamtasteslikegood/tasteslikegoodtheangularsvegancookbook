@@ -63,6 +63,9 @@ REPOS = {
     "cookbook": "adamtasteslikegood/tasteslikegoodtheangularsvegancookbook",
 }
 BASE_BRANCH = "dev"
+# gh pages through the search API up to this many rows, which is also the most
+# the search API returns. Reaching it is an error, never a shorter list.
+SEARCH_LIMIT = 1000
 BUILD_TYPES = ("feat", "fix", "perf", "refactor", "build", "ci")
 _BUILD_PREFIX = re.compile(r"^(%s)(\([^)]*\))?!?:" % "|".join(BUILD_TYPES))
 _KEY = re.compile(r"^[A-Z][A-Z0-9]*-\d+$")
@@ -106,9 +109,21 @@ def merged_build_prs(repo, key, runner=run):
     """Merged PRs into ``dev`` whose title is a build title naming ``key``."""
     code, out = runner(
         [
-            "gh", "pr", "list", "-R", repo, "--state", "merged",
-            "--base", BASE_BRANCH, "--search", "%s in:title" % key,
-            "--limit", "100", "--json", "number,title,mergeCommit",
+            "gh",
+            "pr",
+            "list",
+            "-R",
+            repo,
+            "--state",
+            "merged",
+            "--base",
+            BASE_BRANCH,
+            "--search",
+            "%s in:title" % key,
+            "--limit",
+            str(SEARCH_LIMIT),
+            "--json",
+            "number,title,mergeCommit",
         ]
     )
     if code != 0:
@@ -117,6 +132,13 @@ def merged_build_prs(repo, key, runner=run):
         prs = json.loads(out or "[]")
     except json.JSONDecodeError as exc:
         raise ArtifactError("gh pr list returned unreadable JSON: %s" % exc) from None
+    if len(prs) >= SEARCH_LIMIT:
+        # The search matches loosely and the title filter runs afterwards, so
+        # a full page may have cut off a build PR. A cut list is no answer.
+        raise ArtifactError(
+            "gh pr list returned %d PRs for %s in %s, the most it can; the list "
+            "may be cut short, so no answer is given" % (len(prs), key, repo)
+        )
     return sorted(
         (pr for pr in prs if is_build_title(pr.get("title"), key)),
         key=lambda pr: pr["number"],
@@ -143,7 +165,9 @@ def _full_history(cwd, runner, refspecs):
     ``dev`` limits to ``dev``: ``origin/main`` would be missing or stale.
     """
     shallow = _need(
-        ["rev-parse", "--is-shallow-repository"], cwd, runner,
+        ["rev-parse", "--is-shallow-repository"],
+        cwd,
+        runner,
         "cannot read the checkout at %s" % cwd,
     )
     fetch = ["fetch", "-q"] + (["--unshallow"] if shallow == "true" else [])
@@ -153,7 +177,9 @@ def _full_history(cwd, runner, refspecs):
 def latest_release(runner=run, root=REPO_ROOT):
     """(tag, commit) of the highest ``vX.Y.Z`` tag on origin, read remotely."""
     listing = _need(
-        ["ls-remote", "--tags", "origin", "v*"], root, runner,
+        ["ls-remote", "--tags", "origin", "v*"],
+        root,
+        runner,
         "cannot list the release tags on origin",
     )
     found = {}
@@ -185,12 +211,16 @@ def production_ref(repo_kind, runner=run, root=REPO_ROOT):
         return root, commit, tag
     backend = Path(root) / "Backend"
     pinned = _need(
-        ["rev-parse", "%s:Backend" % commit], root, runner,
+        ["rev-parse", "%s:Backend" % commit],
+        root,
+        runner,
         "cookbook release %s has no Backend gitlink" % tag,
     )
     _full_history(backend, runner, [_MAIN_REFSPEC, _DEV_REFSPEC])
     _need(
-        ["cat-file", "-e", "%s^{commit}" % pinned], backend, runner,
+        ["cat-file", "-e", "%s^{commit}" % pinned],
+        backend,
+        runner,
         "Backend/ does not have the commit cookbook release %s pins (%s); run "
         "`git submodule update --init Backend`" % (tag, pinned[:9]),
     )
@@ -235,11 +265,18 @@ def build_pr(repo_kind, key, released=False, runner=run, root=REPO_ROOT, out=pri
     if missing:
         out(
             "FAIL: not in release %s (%s %s): %s"
-            % (tag, repo_kind, prod[:9], ", ".join("#%d" % pr["number"] for pr in missing))
+            % (
+                tag,
+                repo_kind,
+                prod[:9],
+                ", ".join("#%d" % pr["number"] for pr in missing),
+            )
         )
         return 1
-    out("PASS: all %d build PR(s) for %s are in release %s (%s %s)"
-        % (len(prs), key, tag, repo_kind, prod[:9]))
+    out(
+        "PASS: all %d build PR(s) for %s are in release %s (%s %s)"
+        % (len(prs), key, tag, repo_kind, prod[:9])
+    )
     return 0
 
 
@@ -275,17 +312,22 @@ def setting_problems(text, name, value, on_lines_with=None):
     return problems
 
 
-def release_config(path, name, value, on_lines_with=None, runner=run, root=REPO_ROOT,
-                   out=print):
+def release_config(
+    path, name, value, on_lines_with=None, runner=run, root=REPO_ROOT, out=print
+):
     _, commit, tag = production_ref("cookbook", runner, root)
     text = _need(
-        ["show", "%s:%s" % (commit, path)], root, runner,
+        ["show", "%s:%s" % (commit, path)],
+        root,
+        runner,
         "release %s has no %s" % (tag, path),
     )
     problems = setting_problems(text, name, value, on_lines_with)
     if problems:
-        out("FAIL: %s in release %s (%s) does not set %s=%s as required: %s"
-            % (path, tag, commit[:9], name, value, "; ".join(problems)))
+        out(
+            "FAIL: %s in release %s (%s) does not set %s=%s as required: %s"
+            % (path, tag, commit[:9], name, value, "; ".join(problems))
+        )
         return 1
     out("PASS: %s in release %s (%s) sets %s=%s" % (path, tag, commit[:9], name, value))
     return 0
@@ -300,17 +342,25 @@ def main(argv=None):
     b.add_argument("--repo", required=True, choices=sorted(REPOS))
     b.add_argument("--key", required=True, help="Jira key, such as KAN-356")
     b.add_argument(
-        "--released", action="store_true",
+        "--released",
+        action="store_true",
         help="also require every such PR's merge commit in the newest release tag",
     )
     c = sub.add_parser(
         "release-config", help="a file in the newest release sets NAME=VALUE"
     )
-    c.add_argument("--path", required=True, help="repository path, such as cloudbuild.yaml")
-    c.add_argument("--name", required=True, help="setting name, such as BRAND_AUTHOR_USER_IDS")
-    c.add_argument("--value", required=True, help="the exact value every setting must have")
     c.add_argument(
-        "--on-lines-with", default=None,
+        "--path", required=True, help="repository path, such as cloudbuild.yaml"
+    )
+    c.add_argument(
+        "--name", required=True, help="setting name, such as BRAND_AUTHOR_USER_IDS"
+    )
+    c.add_argument(
+        "--value", required=True, help="the exact value every setting must have"
+    )
+    c.add_argument(
+        "--on-lines-with",
+        default=None,
         help="every uncommented line containing this text must set the name too",
     )
     args = p.parse_args(argv)
