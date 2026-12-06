@@ -1072,7 +1072,19 @@ def check_spillover(
                 existing = json.loads(Path(map_path).read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 existing = {}
-        existing["dropped_sis"] = dropped_sis
+        # Only the swap-derived entries are recomputed. An SI dropped by a
+        # recorded decision (the 2026-12-06 re-plan) is in ``dropped_sis``
+        # without a swap entry and must survive every spillover rerun.
+        prior_swapped = {
+            s.get("deferred_si")
+            for s in existing.get("swaps") or existing.get("group_d_swaps") or []
+        }
+        decided = [
+            si for si in existing.get("dropped_sis") or [] if si not in prior_swapped
+        ]
+        existing["dropped_sis"] = decided + [
+            si for si in dropped_sis if si not in decided
+        ]
         existing["swaps"] = swaps
         if override_reason:
             existing["override_spillover_reason"] = override_reason.strip()

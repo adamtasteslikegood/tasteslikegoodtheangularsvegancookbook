@@ -67,7 +67,7 @@ makes the gate fail while any of their rows is still in Sprint 12.
 | [`SPRINT_12_HARNESS_PLAN.json`](./SPRINT_12_HARNESS_PLAN.json)                               | The plan: 24 tasks (`T0`..`T23`), each with its lane, checks, and skill; those the 2026-12-06 re-plan dropped or rolled are `carried_to` |
 | [`../../scripts/harness/sprint12_hard_gate.py`](../../scripts/harness/sprint12_hard_gate.py) | **The gate.** `--day1-cutover` / `--bootstrap-charter` is the Day-1 cutover; `--charter` is the Day-1 gate; `--close` is the strict close gate                       |
 | [`../../scripts/harness/sprint12_driver.py`](../../scripts/harness/sprint12_driver.py)       | **The PM driver.** The Sprint 10/11 driver, run on this plan and `.agent-harness/sprint12/`, plus `--day1-cutover`, `--check-spillover`, and `--verify-process-lane` |
-| [`../../scripts/harness/sprint12_artifact.py`](../../scripts/harness/sprint12_artifact.py)   | **The build check.** `build-pr --repo backend\|cookbook --key KAN-n` passes only for a merged build-type PR into `dev` that names the key in its title; `--released` also needs every such PR in production |
+| [`../../scripts/harness/sprint12_artifact.py`](../../scripts/harness/sprint12_artifact.py)   | **The build check.** `build-pr --repo backend\|cookbook --key KAN-n` passes only for a merged build-type PR into `dev` that names the key in its title; `--released` also needs every such PR in the newest release tag; `release-config` reads a setting from a file at that tag |
 
 ### Day-1 Cutover & `harness-qa-loop` Kickoff (ran on 2026-10-21; kept as the record)
 
@@ -102,7 +102,7 @@ python3 $HC close  --state $S
 What is specific to Sprint 12:
 
 - **What a check proves (re-plan of 2026-12-06).** A board check is `--require-done`: `In Progress` no longer passes, because a new branch alone moves a row there. A build is proven by `sprint12_artifact.py`, never by `gh pr list --search`: that search is fuzzy and passed for 13 tasks with no build work. A test check names tests that only the task's work adds. `T23` no longer runs `refactor_hard_gate.py`; the code has evolved since the promotion.
-- **Backend checks read the pinned commit.** `cd Backend && uv run pytest ...` and the `Backend/` greps run in the cookbook's submodule, so a Backend merge verifies only after the cookbook pin PR. `--released` reads the Backend commit that cookbook `origin/main` pins.
+- **Backend checks read the pinned commit.** `cd Backend && uv run pytest ...` and the `Backend/` greps run in the cookbook's submodule, so a Backend merge verifies only after the cookbook pin PR. `--released` reads the Backend commit that the newest cookbook release tag pins.
 - **`T0` is verified before Sprint 12 is closed in Jira.** `--charter` requires the sprint to be `active`.
 
 - **`T1` (`S1` `KAN-356` Recipe Feedback Phase 1) waits on `T2` (`S2` `KAN-411` `md4a-fastapi` PyPI + R16 plain-mode escape).** `depends_on: ["T0", "T2"]` ensures the released `md4a-fastapi` package with R16's 7-vector plain-mode escape (`[data-md="plain"]` newline normalization + padded inline code spans per `ENG-DEC-5`) is on PyPI before Backend pins it for `/r/<slug>` Markdown note rendering (`ENG-DEC-3`).

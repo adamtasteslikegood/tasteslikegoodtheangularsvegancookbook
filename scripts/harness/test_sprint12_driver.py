@@ -434,6 +434,49 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
                     any("build-pr" in c and "--released" in c for c in cmds), cmds
                 )
 
+    def test_release_settings_are_read_at_the_release_tag(self):
+        # What a release deploys with is checked in cloudbuild.yaml at the
+        # release tag, by exact value: the moderator list and the switched-off
+        # brand author for the feedback release (T1), and the chosen step
+        # image model on every target that sets the image model (T20). A
+        # count of matching lines, or a grep of the working tree, proves
+        # neither the value nor the release.
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+
+        def cmds(task_id):
+            return [c["cmd"] for c in by_id[task_id]["verification"]]
+
+        for name, value in (
+            ("FEEDBACK_MODERATOR_EMAILS", "FEEDBACK_MODERATOR_EMAILS:latest"),
+            ("BRAND_AUTHOR_USER_IDS", "0"),
+        ):
+            self.assertIn(
+                "python3 scripts/harness/sprint12_artifact.py release-config "
+                "--path cloudbuild.yaml --name %s --value %s" % (name, value),
+                cmds("T1"),
+            )
+        self.assertIn(
+            "python3 scripts/harness/sprint12_artifact.py release-config "
+            "--path cloudbuild.yaml --name GEMINI_STEP_IMAGE_MODEL "
+            "--value gemini-3.1-flash-lite-image --on-lines-with GEMINI_IMAGE_MODEL=",
+            cmds("T20"),
+        )
+        for task in self.plan["tasks"]:
+            for check in task["verification"]:
+                self.assertNotIn("git show origin/main:", check["cmd"], task["id"])
+
+    def test_s9_proves_publish_time_and_the_backfill(self):
+        # Adam, 2026-12-06: rich results on all published recipes, and added
+        # when a recipe is published. One live URL proves neither.
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+        checks = by_id["T9"]["verification"]
+        self.assertIn(
+            'cd Backend && uv run pytest -q -k "image_crops and publish"',
+            [c["cmd"] for c in checks if c["kind"] == "artifact"],
+        )
+        manual = [c["cmd"] for c in checks if c["kind"] == "manual-evidence"]
+        self.assertTrue([c for c in manual if "Backfill report covering every published recipe" in c])
+
     def test_replan_priority_is_encoded_in_the_task_dag(self):
         # Feedback (including its companion fixes) ships first. The four
         # overlapping public_seo tasks then run in the recorded order, and the

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sprint 12 artifact check — is the build merged, and is it released?
+"""Sprint 12 artifact check — is the build merged, and is it in a release?
 
 Replaces the plan's old ``gh pr list --search KAN-n ... length >= 1`` check
 (re-plan of 2026-12-06). GitHub search is fuzzy: on 2026-12-06 that check passed
@@ -15,10 +15,27 @@ for all 19 tasks that carried it, 13 of which had no build work on ``dev``
   ``style`` and ``release`` do not count, so the PR that added a task to the plan
   or pinned the submodule cannot stand in for the work.
 
-``--released`` adds: EVERY such PR's merge commit is reachable from production.
-For the cookbook that is ``origin/main``. For Backend it is the Backend commit
-that the cookbook's ``origin/main`` pins, read in the ``Backend/`` submodule,
-because a Backend change is not shipped until the cookbook pins it.
+``--released`` adds: EVERY such PR's merge commit is in the newest release,
+the highest ``vX.Y.Z`` tag on origin. The tag is read from the remote, and it
+is the tag, not ``main``, that counts: the tag push is what starts the
+production deploy (``scripts/release/RUNBOOK.md`` step 7), and a merge to
+``main`` whose version was already spent deploys nothing. For the cookbook the
+PR must be reachable from the tagged commit. For Backend it must be reachable
+from the Backend commit that the tagged cookbook commit pins, read in the
+``Backend/`` submodule, because a Backend change is not shipped until the
+cookbook pins it. ``main`` and the Backend branches are fetched by explicit
+refspec, so a single-branch or shallow clone gives the same answer.
+
+``--released`` does not prove the deploy succeeded: Cloud Build can fail after
+the tag. That proof is RUNBOOK step 9, the by-content check against production,
+which every task carries as its own evidence and its Done row.
+
+``release-config`` reads a file as the newest release has it (the tagged
+cookbook commit) and passes only when every uncommented setting of ``--name``
+in it equals ``--value`` and there is at least one. ``--on-lines-with TEXT``
+adds: every uncommented line that contains TEXT sets the name too. It proves
+what the release deploys with, such as a switch that must ship off, where a
+grep of the working tree would prove only what ``dev`` says.
 
 This is a necessary check, not a sufficient one: a build PR can exist while the
 outcome is still wrong. Every task pairs it with an outcome check or evidence.
@@ -27,6 +44,8 @@ Usage::
 
     python3 scripts/harness/sprint12_artifact.py build-pr --repo backend --key KAN-356
     python3 scripts/harness/sprint12_artifact.py build-pr --repo cookbook --key KAN-356 --released
+    python3 scripts/harness/sprint12_artifact.py release-config --path cloudbuild.yaml \\
+        --name BRAND_AUTHOR_USER_IDS --value 0
 
 Exit codes: 0 pass · 1 check failed · 2 configuration, gh or git error.
 """
@@ -47,6 +66,10 @@ BASE_BRANCH = "dev"
 BUILD_TYPES = ("feat", "fix", "perf", "refactor", "build", "ci")
 _BUILD_PREFIX = re.compile(r"^(%s)(\([^)]*\))?!?:" % "|".join(BUILD_TYPES))
 _KEY = re.compile(r"^[A-Z][A-Z0-9]*-\d+$")
+_SETTING = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_RELEASE_TAG = re.compile(r"^refs/tags/v(\d+)\.(\d+)\.(\d+)(\^\{\})?$")
+_MAIN_REFSPEC = "+refs/heads/main:refs/remotes/origin/main"
+_DEV_REFSPEC = "+refs/heads/dev:refs/remotes/origin/dev"
 
 
 class ArtifactError(RuntimeError):
@@ -112,40 +135,71 @@ def _need(args, cwd, runner, what):
     return out
 
 
-def _full_history(cwd, runner):
-    """Fetch, and unshallow first: ``--is-ancestor`` is wrong on a shallow clone."""
+def _full_history(cwd, runner, refspecs):
+    """Fetch ``refspecs``, unshallowing first.
+
+    ``--is-ancestor`` is wrong on a shallow clone, and a bare ``git fetch
+    origin`` follows the checkout's own refspec, which a single-branch clone of
+    ``dev`` limits to ``dev``: ``origin/main`` would be missing or stale.
+    """
     shallow = _need(
         ["rev-parse", "--is-shallow-repository"], cwd, runner,
         "cannot read the checkout at %s" % cwd,
     )
-    fetch = ["fetch", "-q", "--unshallow", "origin"] if shallow == "true" else ["fetch", "-q", "origin"]
-    _need(fetch, cwd, runner, "cannot fetch origin in %s" % cwd)
+    fetch = ["fetch", "-q"] + (["--unshallow"] if shallow == "true" else [])
+    _need(fetch + ["origin", *refspecs], cwd, runner, "cannot fetch origin in %s" % cwd)
+
+
+def latest_release(runner=run, root=REPO_ROOT):
+    """(tag, commit) of the highest ``vX.Y.Z`` tag on origin, read remotely."""
+    listing = _need(
+        ["ls-remote", "--tags", "origin", "v*"], root, runner,
+        "cannot list the release tags on origin",
+    )
+    found = {}
+    for line in listing.splitlines():
+        sha, _, ref = line.partition("\t")
+        match = _RELEASE_TAG.match(ref.strip())
+        if not match:
+            continue
+        version = tuple(int(n) for n in match.group(1, 2, 3))
+        # An annotated tag lists twice; the peeled line (^{}) is the commit.
+        if match.group(4) or version not in found:
+            found[version] = sha.strip()
+    if not found:
+        raise ArtifactError("origin has no release tag of the form vX.Y.Z")
+    version = max(found)
+    return "v%d.%d.%d" % version, found[version]
 
 
 def production_ref(repo_kind, runner=run, root=REPO_ROOT):
-    """(checkout dir, commit) that production runs for ``repo_kind``."""
-    _full_history(root, runner)
-    if repo_kind == "cookbook":
-        return root, _need(
-            ["rev-parse", "origin/main"], root, runner, "cookbook has no origin/main"
+    """(checkout dir, commit, tag) of the newest release for ``repo_kind``."""
+    _full_history(root, runner, [_MAIN_REFSPEC])
+    tag, commit = latest_release(runner, root)
+    code, _ = _git(["merge-base", "--is-ancestor", commit, "origin/main"], root, runner)
+    if code != 0:
+        raise ArtifactError(
+            "release %s (%s) is not on cookbook origin/main" % (tag, commit[:9])
         )
+    if repo_kind == "cookbook":
+        return root, commit, tag
     backend = Path(root) / "Backend"
     pinned = _need(
-        ["rev-parse", "origin/main:Backend"], root, runner,
-        "cookbook origin/main has no Backend gitlink",
+        ["rev-parse", "%s:Backend" % commit], root, runner,
+        "cookbook release %s has no Backend gitlink" % tag,
     )
-    _full_history(backend, runner)
+    _full_history(backend, runner, [_MAIN_REFSPEC, _DEV_REFSPEC])
     _need(
         ["cat-file", "-e", "%s^{commit}" % pinned], backend, runner,
-        "Backend/ does not have the commit cookbook main pins (%s); run "
-        "`git submodule update --init Backend`" % pinned[:9],
+        "Backend/ does not have the commit cookbook release %s pins (%s); run "
+        "`git submodule update --init Backend`" % (tag, pinned[:9]),
     )
-    return backend, pinned
+    return backend, pinned, tag
 
 
 def unreleased(prs, repo_kind, runner=run, root=REPO_ROOT):
-    """The PRs whose merge commit production does not contain."""
-    cwd, prod = production_ref(repo_kind, runner, root)
+    """The PRs whose merge commit the newest release does not contain."""
+    cwd, prod, tag = production_ref(repo_kind, runner, root)
     missing = []
     for pr in prs:
         sha = (pr.get("mergeCommit") or {}).get("oid")
@@ -157,9 +211,10 @@ def unreleased(prs, repo_kind, runner=run, root=REPO_ROOT):
             missing.append(pr)
         elif code != 0:
             raise ArtifactError(
-                "cannot compare %s with production %s in %s" % (sha[:9], prod[:9], cwd)
+                "cannot compare %s with release %s (%s) in %s"
+                % (sha[:9], tag, prod[:9], cwd)
             )
-    return missing, prod
+    return missing, prod, tag
 
 
 def build_pr(repo_kind, key, released=False, runner=run, root=REPO_ROOT, out=print):
@@ -176,15 +231,58 @@ def build_pr(repo_kind, key, released=False, runner=run, root=REPO_ROOT, out=pri
     if not released:
         out("PASS: %d merged build PR(s) for %s in %s" % (len(prs), key, repo))
         return 0
-    missing, prod = unreleased(prs, repo_kind, runner, root)
+    missing, prod, tag = unreleased(prs, repo_kind, runner, root)
     if missing:
         out(
-            "FAIL: not in production (%s %s): %s"
-            % (repo_kind, prod[:9], ", ".join("#%d" % pr["number"] for pr in missing))
+            "FAIL: not in release %s (%s %s): %s"
+            % (tag, repo_kind, prod[:9], ", ".join("#%d" % pr["number"] for pr in missing))
         )
         return 1
-    out("PASS: all %d build PR(s) for %s are in production (%s %s)"
-        % (len(prs), key, repo_kind, prod[:9]))
+    out("PASS: all %d build PR(s) for %s are in release %s (%s %s)"
+        % (len(prs), key, tag, repo_kind, prod[:9]))
+    return 0
+
+
+def setting_problems(text, name, value, on_lines_with=None):
+    """Why ``text`` does not set ``name`` to ``value`` everywhere it should."""
+    token = re.compile(r"(?<![A-Za-z0-9_])%s=([^,\s\"']*)" % re.escape(name))
+    problems, seen, anchored = [], 0, 0
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith("#"):
+            continue
+        values = token.findall(line)
+        for found in values:
+            seen += 1
+            if found != value:
+                problems.append(
+                    "line %d sets %s=%s" % (number, name, found or "(empty)")
+                )
+        if on_lines_with and on_lines_with in line:
+            anchored += 1
+            if not values:
+                problems.append(
+                    "line %d has %s but does not set %s" % (number, on_lines_with, name)
+                )
+    if not seen:
+        problems.append("%s is not set" % name)
+    if on_lines_with and not anchored:
+        problems.append("no line has %s" % on_lines_with)
+    return problems
+
+
+def release_config(path, name, value, on_lines_with=None, runner=run, root=REPO_ROOT,
+                   out=print):
+    _, commit, tag = production_ref("cookbook", runner, root)
+    text = _need(
+        ["show", "%s:%s" % (commit, path)], root, runner,
+        "release %s has no %s" % (tag, path),
+    )
+    problems = setting_problems(text, name, value, on_lines_with)
+    if problems:
+        out("FAIL: %s in release %s (%s) does not set %s=%s as required: %s"
+            % (path, tag, commit[:9], name, value, "; ".join(problems)))
+        return 1
+    out("PASS: %s in release %s (%s) sets %s=%s" % (path, tag, commit[:9], name, value))
     return 0
 
 
@@ -198,13 +296,28 @@ def main(argv=None):
     b.add_argument("--key", required=True, help="Jira key, such as KAN-356")
     b.add_argument(
         "--released", action="store_true",
-        help="also require every such PR's merge commit in production",
+        help="also require every such PR's merge commit in the newest release tag",
+    )
+    c = sub.add_parser(
+        "release-config", help="a file in the newest release sets NAME=VALUE"
+    )
+    c.add_argument("--path", required=True, help="repository path, such as cloudbuild.yaml")
+    c.add_argument("--name", required=True, help="setting name, such as BRAND_AUTHOR_USER_IDS")
+    c.add_argument("--value", required=True, help="the exact value every setting must have")
+    c.add_argument(
+        "--on-lines-with", default=None,
+        help="every uncommented line containing this text must set the name too",
     )
     args = p.parse_args(argv)
-    if not _KEY.match(args.key):
+    if args.cmd == "build-pr" and not _KEY.match(args.key):
         print("CONFIG ERROR: %r is not a Jira key" % args.key, file=sys.stderr)
         return 2
+    if args.cmd == "release-config" and not _SETTING.match(args.name):
+        print("CONFIG ERROR: %r is not a setting name" % args.name, file=sys.stderr)
+        return 2
     try:
+        if args.cmd == "release-config":
+            return release_config(args.path, args.name, args.value, args.on_lines_with)
         return build_pr(args.repo, args.key, released=args.released)
     except ArtifactError as exc:
         print("ERROR: %s" % exc, file=sys.stderr)

@@ -20,7 +20,7 @@
     "backend_repo": "adamtasteslikegood/tasteslikegood.com",
     "frontend_repo": "adamtasteslikegood/tasteslikegoodtheangularsvegancookbook",
     "md4a_repo": "adamtasteslikegood/md4a-fastapi",
-    "rule": "A task proves its build with `python3 scripts/harness/sprint12_artifact.py build-pr --repo backend|cookbook --key KAN-n [--released]`: a merged build-type PR into dev that names the key in its title, and with --released every such PR in production (cookbook origin/main, or the Backend commit cookbook origin/main pins). Backend test checks run in Backend/, the commit the cookbook pins."
+    "rule": "A task proves its build with `python3 scripts/harness/sprint12_artifact.py build-pr --repo backend|cookbook --key KAN-n [--released]`: a merged build-type PR into dev that names the key in its title, and with --released every such PR in the newest release tag vX.Y.Z (the tagged cookbook commit, or the Backend commit it pins); the tag push is what deploys. `release-config` reads a setting from a file at that tag. Neither proves the deploy succeeded: that is the production evidence each task records. Backend test checks run in Backend/, the commit the cookbook pins."
   },
   "lanes": {
     "Feedback": {
@@ -97,7 +97,7 @@
       "depends_on": ["T0", "T2", "T23"],
       "skill": "senior-frontend",
       "skill_path": "/home/allisone/.claude/plugins/marketplaces/claude-code-skills/engineering/skills/senior-frontend/SKILL.md",
-      "objective": "Ship Recipe Feedback Phase 1 (KAN-356 / RCP-150) per `docs/designs/recipe-feedback.md` (R1-R16, E2, O6-O8): run T8 read-only saved-copy SQL check, land `recipe_feedback` Alembic migration + CRUD/moderation/Gmail API endpoints (with Gmail alert gated on `FEEDBACK_MODERATION_EMAIL_ENABLED`, logging `feedback_moderation_email_skipped` when false) + `/api/auth/callback` OAuth cancel redirect in Backend, and land `ssrEntryGuard` `?feedback=<slug>` + `?auth=cancelled` toast, saved-copy feedback radiogroup + note editor, `/moderation` page, and privacy-policy update in cookbook. Re-plan 2026-12-06 (Adam): first priority. Built and merged on both dev branches; what remains is the release to production and the acceptance evidence on RCP-150.",
+      "objective": "Ship Recipe Feedback Phase 1 (KAN-356 / RCP-150) per `docs/designs/recipe-feedback.md` (R1-R16, E2, O6-O8): run T8 read-only saved-copy SQL check, land `recipe_feedback` Alembic migration + CRUD/moderation/Gmail API endpoints (with Gmail alert gated on `FEEDBACK_MODERATION_EMAIL_ENABLED`, logging `feedback_moderation_email_skipped` when false) + `/api/auth/callback` OAuth cancel redirect in Backend, and land `ssrEntryGuard` `?feedback=<slug>` + `?auth=cancelled` toast, saved-copy feedback radiogroup + note editor, `/moderation` page, and privacy-policy update in cookbook. Re-plan 2026-12-06 (Adam): first priority. Built and merged on both dev branches; what remains is the release to production and the acceptance evidence on RCP-150. Re-plan 2026-12-06, release prerequisites (both staged in cookbook #3912): production reads the moderator list from the `FEEDBACK_MODERATOR_EMAILS` secret, because an empty list refuses every moderator; and the release sets `BRAND_AUTHOR_USER_IDS=0`, because the dropped S3 code (Backend #465) ships in this release and an absent variable defaults to user `1`. Both are checked in `cloudbuild.yaml` at the release tag.",
       "suggested_tools": ["pytest", "npm test"],
       "verification": [
         {
@@ -112,6 +112,16 @@
         },
         {
           "cmd": "python3 scripts/harness/sprint12_artifact.py build-pr --repo cookbook --key KAN-356 --released",
+          "expect_exit": 0,
+          "kind": "artifact"
+        },
+        {
+          "cmd": "python3 scripts/harness/sprint12_artifact.py release-config --path cloudbuild.yaml --name FEEDBACK_MODERATOR_EMAILS --value FEEDBACK_MODERATOR_EMAILS:latest",
+          "expect_exit": 0,
+          "kind": "artifact"
+        },
+        {
+          "cmd": "python3 scripts/harness/sprint12_artifact.py release-config --path cloudbuild.yaml --name BRAND_AUTHOR_USER_IDS --value 0",
           "expect_exit": 0,
           "kind": "artifact"
         },
@@ -384,7 +394,7 @@
       "depends_on": ["T0", "T22"],
       "skill": "investigate",
       "skill_path": "/home/allisone/Projects/tasteslikegoodtheangularsvegancookbook/.claude/skills/gstack-investigate/SKILL.md",
-      "objective": "Emit `image` in Recipe JSON-LD on `/r/<slug>` as a 3-element array of `16:9`, `4:3`, and `1:1` aspect-ratio crops, each at least 50,000 pixels (`width * height >= 50000`), split from KAN-320. Re-plan 2026-12-06 (Adam): kept as rich-results work, on every published recipe. It edits the same JSON-LD builder as S18 to S20 (Backend `services/public_seo.py`). Test-name contract: a Backend test whose name contains `json_ld` and `image_crops`.",
+      "objective": "Emit `image` in Recipe JSON-LD on `/r/<slug>` as a 3-element array of `16:9`, `4:3`, and `1:1` aspect-ratio crops, each at least 50,000 pixels (`width * height >= 50000`), split from KAN-320. Re-plan 2026-12-06 (Adam): kept as rich-results work, on every published recipe. It edits the same JSON-LD builder as S18 to S20 (Backend `services/public_seo.py`). Crops are made when a recipe is published and backfilled for the recipes already published. Test-name contract: a Backend test whose name contains `json_ld` and `image_crops`, and a publish-time test whose name contains `image_crops` and `publish`.",
       "suggested_tools": ["pytest"],
       "verification": [
         {
@@ -401,6 +411,16 @@
           "cmd": "cd Backend && uv run pytest -q -k \"json_ld and image_crops\"",
           "expect_exit": 0,
           "kind": "artifact"
+        },
+        {
+          "cmd": "cd Backend && uv run pytest -q -k \"image_crops and publish\"",
+          "expect_exit": 0,
+          "kind": "artifact"
+        },
+        {
+          "cmd": "MANUAL: Backfill report covering every published recipe (recipes with a valid hero image, recipes that now emit all three crops, and each missing or failed crop with its reason) attached to RCP-S12-S9",
+          "expect_exit": 0,
+          "kind": "manual-evidence"
         },
         {
           "cmd": "MANUAL: Recipe JSON-LD 3-crop image array (16x9, 4x3, 1x1, each >= 50,000 pixels) verified on live /r/<slug> and recorded on RCP-S12-S9",
@@ -683,7 +703,7 @@
           "kind": "artifact"
         },
         {
-          "cmd": "git fetch -q origin && git grep -q kitchen-image-pending origin/main -- src",
+          "cmd": "git fetch -q origin +refs/heads/main:refs/remotes/origin/main && git grep -q kitchen-image-pending origin/main -- src",
           "expect_exit": 0,
           "kind": "artifact"
         },
@@ -724,7 +744,7 @@
           "kind": "artifact"
         },
         {
-          "cmd": "git fetch -q origin && n=\"$(git show origin/main:cloudbuild.yaml | grep -c GEMINI_STEP_IMAGE_MODEL=)\" && test \"$n\" -ge 1 && test \"$n\" -eq \"$(git show origin/main:cloudbuild.yaml | grep -c GEMINI_IMAGE_MODEL=)\"",
+          "cmd": "python3 scripts/harness/sprint12_artifact.py release-config --path cloudbuild.yaml --name GEMINI_STEP_IMAGE_MODEL --value gemini-3.1-flash-lite-image --on-lines-with GEMINI_IMAGE_MODEL=",
           "expect_exit": 0,
           "kind": "artifact"
         },
@@ -949,7 +969,7 @@
     "dropped": ["S3", "S15"],
     "rolled": ["S4", "S5", "S8", "S11", "S12", "S13", "S14", "S16"],
     "scope_state": "specs/harness/sprint12_rcp_map.json dropped_sis lists every dropped or rolled SI; the gate fails while any of their rows is still in Sprint 12",
-    "checks": "Board checks require Done. A build PR is proven by scripts/harness/sprint12_artifact.py (exact key in the title of a merged build-type PR into dev; --released: in production), never by a fuzzy PR search. T23 no longer runs refactor_hard_gate.py: the code has evolved since the promotion.",
+    "checks": "Board checks require Done. A build PR is proven by scripts/harness/sprint12_artifact.py (exact key in the title of a merged build-type PR into dev; --released: in the newest release tag, which is what deploys), never by a fuzzy PR search. T23 no longer runs refactor_hard_gate.py: the code has evolved since the promotion.",
     "freeze": "Adam's 2026-12-06 instruction to finish feedback and the rich-results engine overrides the charter's fix-only freeze from 2026-11-06."
   }
 }

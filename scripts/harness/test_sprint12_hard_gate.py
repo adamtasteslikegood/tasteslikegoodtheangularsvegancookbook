@@ -1016,6 +1016,57 @@ class Sprint12HardGateTests(unittest.TestCase):
         finally:
             hard_gate.reset_state()
 
+    def test_check_spillover_reruns_keep_the_replan_decisions_in_dropped_sis(self):
+        # dropped_sis holds two kinds of entry: an SI deferred by a spillover
+        # swap, and an SI dropped by a recorded decision (the 2026-12-06
+        # re-plan). A spillover rerun recomputes only the first kind; it must
+        # never erase a decision, or a later bootstrap would put the dropped
+        # rows back in Sprint 12.
+        import json as _json
+
+        def open_item(n):
+            return {
+                "key": "KAN-%d" % n,
+                "fields": {
+                    "summary": "open %d" % n,
+                    "status": {
+                        "name": "In Progress",
+                        "statusCategory": {"key": "indeterminate"},
+                    },
+                },
+            }
+
+        def run(map_file, items):
+            jira = Mock()
+            jira.sprint_issues.return_value = items
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(
+                io.StringIO()
+            ):
+                hard_gate.check_spillover(jira, apply_swaps=True, map_path=map_file)
+            return _json.loads(map_file.read_text(encoding="utf-8"))
+
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                map_file = Path(tmp) / "sprint12_rcp_map.json"
+                map_file.write_text(
+                    _json.dumps({"dropped_sis": ["S3", "S15"]}), encoding="utf-8"
+                )
+                # One open Sprint 11 item: its swap defers S16 on top.
+                swapped = run(map_file, [open_item(301)])
+                self.assertEqual(swapped["dropped_sis"], ["S3", "S15", "S16"])
+                self.assertEqual(
+                    [s["deferred_si"] for s in swapped["swaps"]], ["S16"]
+                )
+                # Spillover changes to two items: the swap entries follow it.
+                changed = run(map_file, [open_item(301), open_item(302)])
+                self.assertEqual(changed["dropped_sis"], ["S3", "S15", "S16", "S14"])
+                # Zero spillover: the swap entries go, the decisions stay.
+                cleared = run(map_file, [])
+                self.assertEqual(cleared["dropped_sis"], ["S3", "S15"])
+                self.assertEqual(cleared["swaps"], [])
+        finally:
+            hard_gate.reset_state()
+
     def test_bootstrap_charter_skips_the_relates_link_a_carried_in_row_already_has(self):
         # A carried-in swap's acceptance row pre-dates this run and is usually
         # linked to its KAN already; posting the link again duplicates it.

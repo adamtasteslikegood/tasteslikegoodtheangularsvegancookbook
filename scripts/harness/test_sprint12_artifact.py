@@ -3,7 +3,7 @@
 gh and git are faked, so the tests need no network and no credentials. They pin
 the three properties the old ``gh pr list --search`` check lacked: the key must
 be in the title and exact, the PR must be build work into ``dev``, and
-``--released`` must hold for every such PR.
+``--released`` must hold for every such PR against the newest release tag.
 """
 
 import contextlib
@@ -18,7 +18,19 @@ sys.path.insert(0, str(HERE))
 import sprint12_artifact as artifact  # noqa: E402
 
 BACKEND = artifact.REPOS["backend"]
-PROD = "f" * 40
+PROD = "f" * 40  # the Backend commit the release pins
+TAGGED = "e" * 40  # the cookbook commit of the newest release tag
+OLD = "d" * 40
+MAIN = "+refs/heads/main:refs/remotes/origin/main"
+DEV = "+refs/heads/dev:refs/remotes/origin/dev"
+# An annotated tag lists twice: the tag object, then the peeled commit.
+TAGS = "\n".join([
+    "%s\trefs/tags/v0.7.4" % OLD,
+    "%s\trefs/tags/v0.7.5" % ("9" * 40),
+    "%s\trefs/tags/v0.7.5^{}" % TAGGED,
+    "%s\trefs/tags/v0.7.10-rc.1" % ("8" * 40),
+    "%s\trefs/tags/v0.4.5+0ff0e4e" % ("7" * 40),
+])
 
 
 def pr(number, title, sha=None):
@@ -28,12 +40,16 @@ def pr(number, title, sha=None):
 class FakeRunner:
     """Answers gh and git the way a checkout would."""
 
-    def __init__(self, prs, released=(), shallow="false", gh_exit=0, pinned=PROD):
+    def __init__(self, prs, released=(), shallow="false", gh_exit=0, pinned=PROD,
+                 tags=TAGS, tag_on_main=True, files=None):
         self.prs = prs
         self.released = set(released)
         self.shallow = shallow
         self.gh_exit = gh_exit
         self.pinned = pinned
+        self.tags = tags
+        self.tag_on_main = tag_on_main
+        self.files = files or {}
         self.calls = []
 
     def __call__(self, cmd, cwd=None):
@@ -45,11 +61,18 @@ class FakeRunner:
             return 0, self.shallow
         if args[0] == "fetch":
             return 0, ""
+        if args[0] == "ls-remote":
+            return 0, self.tags
+        if args[0] == "show":
+            text = self.files.get(args[1])
+            return (1, "") if text is None else (0, text)
         if args[:1] == ["rev-parse"]:
             return 0, self.pinned
         if args[0] == "cat-file":
             return 0, ""
         if args[:2] == ["merge-base", "--is-ancestor"]:
+            if args[3] == "origin/main":
+                return (0 if self.tag_on_main else 1), ""
             return (0 if args[2] in self.released else 1), ""
         raise AssertionError("unexpected command %r" % (cmd,))
 
@@ -121,40 +144,83 @@ class BuildPrTests(unittest.TestCase):
         # No git call without --released.
         self.assertEqual(len(runner.calls), 1)
 
-    def test_released_needs_every_build_pr_in_production(self):
+    def test_released_needs_every_build_pr_in_the_release(self):
         prs = [pr(464, "feat(feedback): API [KAN-356]", "a" * 40),
                pr(488, "fix(feedback): layout [KAN-356]", "b" * 40)]
         code, out = self.check(FakeRunner(prs, released={"a" * 40}), released=True)
         self.assertEqual(code, 1)
         self.assertIn("#488", out)
         self.assertNotIn("#464,", out)
+        self.assertIn("not in release v0.7.5", out)
         code, out = self.check(FakeRunner(prs, released={"a" * 40, "b" * 40}), released=True)
         self.assertEqual(code, 0, out)
+        self.assertIn("in release v0.7.5", out)
 
-    def test_backend_production_is_the_commit_cookbook_main_pins(self):
+    def test_the_release_is_the_highest_plain_version_tag_on_origin(self):
+        # Read from the remote, peeled to the commit, compared as numbers.
+        # v0.7.10-rc.1 and v0.4.5+0ff0e4e are not release tags: the deploy
+        # trigger matches ^v[0-9]+\.[0-9]+\.[0-9]+$ only (RUNBOOK step 7).
+        runner = FakeRunner([])
+        self.assertEqual(artifact.latest_release(runner, Path("/repo")), ("v0.7.5", TAGGED))
+        self.assertEqual(
+            runner.calls[0][0], ["git", "ls-remote", "--tags", "origin", "v*"]
+        )
+        numeric = FakeRunner([], tags="%s\trefs/tags/v0.9.0\n%s\trefs/tags/v0.10.0" % (OLD, TAGGED))
+        self.assertEqual(artifact.latest_release(numeric, Path("/repo")), ("v0.10.0", TAGGED))
+        with self.assertRaises(artifact.ArtifactError):
+            artifact.latest_release(FakeRunner([], tags=""), Path("/repo"))
+
+    def test_main_without_a_new_tag_is_not_a_release(self):
+        # A PR merged to main after the newest tag deployed nothing: main is
+        # ahead of the tag, and only the tag push starts the deploy.
+        prs = [pr(3810, "feat(feedback): cookbook half [KAN-356]", "c" * 40)]
+        runner = FakeRunner(prs, released=set())
+        code, out = self.check(runner, repo="cookbook", released=True)
+        self.assertEqual(code, 1)
+        git = [c[1:] for c, _ in runner.calls if c[0] == "git"]
+        self.assertIn(["merge-base", "--is-ancestor", "c" * 40, TAGGED], git)
+        self.assertNotIn(["merge-base", "--is-ancestor", "c" * 40, "origin/main"], git)
+
+    def test_a_release_tag_that_is_not_on_main_is_an_error(self):
+        prs = [pr(3810, "feat(feedback): cookbook half [KAN-356]", "c" * 40)]
+        with self.assertRaises(artifact.ArtifactError):
+            self.check(FakeRunner(prs, tag_on_main=False), repo="cookbook", released=True)
+
+    def test_backend_release_is_the_commit_the_tagged_cookbook_pins(self):
         prs = [pr(464, "feat(feedback): API [KAN-356]", "a" * 40)]
         runner = FakeRunner(prs, released={"a" * 40})
         code, _ = self.check(runner, released=True)
         self.assertEqual(code, 0)
         git = [(c[1:], cwd) for c, cwd in runner.calls if c[0] == "git"]
-        self.assertIn((["rev-parse", "origin/main:Backend"], "/repo"), git)
+        self.assertIn((["rev-parse", "%s:Backend" % TAGGED], "/repo"), git)
         self.assertIn((["merge-base", "--is-ancestor", "a" * 40, PROD], "/repo/Backend"), git)
 
-    def test_cookbook_production_is_origin_main(self):
+    def test_cookbook_release_is_the_tagged_commit(self):
         prs = [pr(3810, "feat(feedback): cookbook half [KAN-356]", "c" * 40)]
         runner = FakeRunner(prs, released={"c" * 40})
         code, _ = self.check(runner, repo="cookbook", released=True)
         self.assertEqual(code, 0)
         git = [(c[1:], cwd) for c, cwd in runner.calls if c[0] == "git"]
-        self.assertIn((["rev-parse", "origin/main"], "/repo"), git)
-        self.assertIn((["merge-base", "--is-ancestor", "c" * 40, PROD], "/repo"), git)
+        self.assertIn((["merge-base", "--is-ancestor", "c" * 40, TAGGED], "/repo"), git)
 
-    def test_a_shallow_clone_is_unshallowed_before_the_ancestor_test(self):
-        prs = [pr(3810, "feat(feedback): cookbook half [KAN-356]", "c" * 40)]
-        runner = FakeRunner(prs, released={"c" * 40}, shallow="true")
-        self.check(runner, repo="cookbook", released=True)
-        fetches = [c for c, _ in runner.calls if c[:2] == ["git", "fetch"]]
-        self.assertEqual(fetches, [["git", "fetch", "-q", "--unshallow", "origin"]])
+    def test_fetches_name_their_refs_and_unshallow_a_shallow_clone(self):
+        # A bare `git fetch origin` follows the checkout's refspec; a
+        # single-branch clone of dev would never get origin/main.
+        prs = [pr(464, "feat(feedback): API [KAN-356]", "a" * 40)]
+        runner = FakeRunner(prs, released={"a" * 40})
+        self.check(runner, released=True)
+        fetches = [(c, cwd) for c, cwd in runner.calls if c[:2] == ["git", "fetch"]]
+        self.assertEqual(fetches, [
+            (["git", "fetch", "-q", "origin", MAIN], "/repo"),
+            (["git", "fetch", "-q", "origin", MAIN, DEV], "/repo/Backend"),
+        ])
+        shallow = FakeRunner(prs, released={"a" * 40}, shallow="true")
+        self.check(shallow, released=True)
+        fetches = [c for c, _ in shallow.calls if c[:2] == ["git", "fetch"]]
+        self.assertEqual(fetches, [
+            ["git", "fetch", "-q", "--unshallow", "origin", MAIN],
+            ["git", "fetch", "-q", "--unshallow", "origin", MAIN, DEV],
+        ])
 
     def test_a_pr_without_a_merge_commit_is_not_released(self):
         prs = [{"number": 464, "title": "feat(feedback): API [KAN-356]", "mergeCommit": None}]
@@ -171,6 +237,101 @@ class BuildPrTests(unittest.TestCase):
             code = artifact.main(["build-pr", "--repo", "backend", "--key", "KAN-356 OR 1"])
         self.assertEqual(code, 2)
         self.assertIn("not a Jira key", err.getvalue())
+
+
+CLOUDBUILD = """\
+      # BRAND_AUTHOR_USER_IDS=1 was the default; this comment is not a setting.
+      - --set-env-vars=FLASK_ENV=production,GEMINI_IMAGE_MODEL=nano,GEMINI_STEP_IMAGE_MODEL=lite,BRAND_AUTHOR_USER_IDS=0
+      - --set-secrets=DD_API_KEY=DD_API_KEY:latest,FEEDBACK_MODERATOR_EMAILS=FEEDBACK_MODERATOR_EMAILS:latest
+      - --set-env-vars=FLASK_ENV=production,GEMINI_IMAGE_MODEL=nano,GEMINI_STEP_IMAGE_MODEL=lite
+"""
+
+
+class ReleaseConfigTests(unittest.TestCase):
+    def test_every_setting_of_the_name_must_have_the_value(self):
+        self.assertEqual(artifact.setting_problems(CLOUDBUILD, "BRAND_AUTHOR_USER_IDS", "0"), [])
+        self.assertEqual(
+            artifact.setting_problems(
+                CLOUDBUILD, "FEEDBACK_MODERATOR_EMAILS", "FEEDBACK_MODERATOR_EMAILS:latest"
+            ),
+            [],
+        )
+        # One deploy target with another value fails the whole file.
+        mixed = CLOUDBUILD + "      - --set-env-vars=BRAND_AUTHOR_USER_IDS=2\n"
+        self.assertEqual(
+            artifact.setting_problems(mixed, "BRAND_AUTHOR_USER_IDS", "0"),
+            ["line 5 sets BRAND_AUTHOR_USER_IDS=2"],
+        )
+        # An empty value is a value, and it is not the required one.
+        empty = "      - --set-env-vars=FEEDBACK_MODERATOR_EMAILS=,OTHER=1\n"
+        self.assertEqual(
+            artifact.setting_problems(empty, "FEEDBACK_MODERATOR_EMAILS", "x"),
+            ["line 1 sets FEEDBACK_MODERATOR_EMAILS=(empty)"],
+        )
+
+    def test_an_absent_setting_and_a_commented_one_both_fail(self):
+        # Absent is not off: Backend defaults BRAND_AUTHOR_USER_IDS to "1".
+        self.assertEqual(
+            artifact.setting_problems("      - --set-env-vars=A=1\n", "BRAND_AUTHOR_USER_IDS", "0"),
+            ["BRAND_AUTHOR_USER_IDS is not set"],
+        )
+        self.assertEqual(
+            artifact.setting_problems("  # BRAND_AUTHOR_USER_IDS=0\n", "BRAND_AUTHOR_USER_IDS", "0"),
+            ["BRAND_AUTHOR_USER_IDS is not set"],
+        )
+
+    def test_a_longer_name_is_not_the_setting(self):
+        # GEMINI_STEP_IMAGE_MODEL= must not be read as X_GEMINI_STEP_IMAGE_MODEL=.
+        text = "      - --set-env-vars=X_BRAND_AUTHOR_USER_IDS=0\n"
+        self.assertEqual(
+            artifact.setting_problems(text, "BRAND_AUTHOR_USER_IDS", "0"),
+            ["BRAND_AUTHOR_USER_IDS is not set"],
+        )
+
+    def test_on_lines_with_requires_the_setting_on_every_such_line(self):
+        ok = artifact.setting_problems(
+            CLOUDBUILD, "GEMINI_STEP_IMAGE_MODEL", "lite", on_lines_with="GEMINI_IMAGE_MODEL="
+        )
+        self.assertEqual(ok, [])
+        one_target_missing = CLOUDBUILD + "      - --set-env-vars=GEMINI_IMAGE_MODEL=nano\n"
+        self.assertEqual(
+            artifact.setting_problems(
+                one_target_missing, "GEMINI_STEP_IMAGE_MODEL", "lite",
+                on_lines_with="GEMINI_IMAGE_MODEL=",
+            ),
+            ["line 5 has GEMINI_IMAGE_MODEL= but does not set GEMINI_STEP_IMAGE_MODEL"],
+        )
+        self.assertIn(
+            "no line has NOPE=",
+            artifact.setting_problems(CLOUDBUILD, "BRAND_AUTHOR_USER_IDS", "0", on_lines_with="NOPE="),
+        )
+
+    def test_reads_the_file_at_the_release_tag_not_the_working_tree(self):
+        runner = FakeRunner([], files={"%s:cloudbuild.yaml" % TAGGED: CLOUDBUILD})
+        lines = []
+        code = artifact.release_config(
+            "cloudbuild.yaml", "BRAND_AUTHOR_USER_IDS", "0",
+            runner=runner, root=Path("/repo"), out=lines.append,
+        )
+        self.assertEqual(code, 0, lines)
+        self.assertIn("release v0.7.5", lines[0])
+        code = artifact.release_config(
+            "cloudbuild.yaml", "BRAND_AUTHOR_USER_IDS", "2",
+            runner=runner, root=Path("/repo"), out=lines.append,
+        )
+        self.assertEqual(code, 1)
+        with self.assertRaises(artifact.ArtifactError):
+            artifact.release_config(
+                "missing.yaml", "A", "1", runner=runner, root=Path("/repo"), out=lines.append
+            )
+
+    def test_main_rejects_a_name_that_is_not_a_setting_name(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            code = artifact.main([
+                "release-config", "--path", "cloudbuild.yaml", "--name", "A=B", "--value", "1",
+            ])
+        self.assertEqual(code, 2)
+        self.assertIn("not a setting name", err.getvalue())
 
 
 if __name__ == "__main__":
