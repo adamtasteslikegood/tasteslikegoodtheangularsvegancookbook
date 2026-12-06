@@ -406,6 +406,26 @@ class ReleaseConfigTests(unittest.TestCase):
             ["BRAND_AUTHOR_USER_IDS is not set"],
         )
 
+    def test_inline_yaml_comment_cannot_supply_a_setting_or_anchor(self):
+        comment = "      - --set-env-vars=A=1 # BRAND_AUTHOR_USER_IDS=0"
+        self.assertEqual(
+            artifact.setting_problems(comment, "BRAND_AUTHOR_USER_IDS", "0"),
+            ["BRAND_AUTHOR_USER_IDS is not set"],
+        )
+        quoted = '      - "--set-env-vars=NOTE=hello # world,BRAND_AUTHOR_USER_IDS=0" # BRAND_AUTHOR_USER_IDS=2'
+        self.assertEqual(
+            artifact.setting_problems(quoted, "BRAND_AUTHOR_USER_IDS", "0"), []
+        )
+        self.assertIn(
+            "no line has IMAGE_MODEL=",
+            artifact.setting_problems(
+                "      - --set-env-vars=STEP_MODEL=lite # IMAGE_MODEL=x",
+                "STEP_MODEL",
+                "lite",
+                on_lines_with="IMAGE_MODEL=",
+            ),
+        )
+
     def test_on_lines_with_requires_the_setting_on_every_such_line(self):
         ok = artifact.setting_problems(
             CLOUDBUILD,
@@ -480,6 +500,25 @@ class ReleaseConfigTests(unittest.TestCase):
             )
         self.assertEqual(code, 2)
         self.assertIn("not a setting name", err.getvalue())
+
+
+class StepImageDefaultTests(unittest.TestCase):
+    def test_default_comes_from_the_backend_release_pin(self):
+        value = "gemini-3.1-flash-lite-image"
+        source = 'STEP_IMAGE_MODEL = os.getenv("GEMINI_STEP_IMAGE_MODEL") or %r\n'
+        for fallback, expected in ((value, 0), ("gemini-2.5-flash-image", 1)):
+            with self.subTest(fallback=fallback):
+                runner = FakeRunner([], files={f"{PROD}:config.py": source % fallback})
+                self.assertEqual(
+                    artifact.step_image_default(
+                        value, runner=runner, root=Path("/repo"), out=lambda _: None
+                    ),
+                    expected,
+                )
+                self.assertIn(
+                    (["git", "show", f"{PROD}:config.py"], "/repo/Backend"),
+                    runner.calls,
+                )
 
 
 if __name__ == "__main__":

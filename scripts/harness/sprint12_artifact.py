@@ -37,6 +37,9 @@ adds: every uncommented line that contains TEXT sets the name too. It proves
 what the release deploys with, such as a switch that must ship off, where a
 grep of the working tree would prove only what ``dev`` says.
 
+``step-image-default`` checks the step-image model fallback in ``config.py``
+at the Backend commit pinned by the release tag, without importing that file.
+
 This is a necessary check, not a sufficient one: a build PR can exist while the
 outcome is still wrong. Every task pairs it with an outcome check or evidence.
 
@@ -51,6 +54,7 @@ Exit codes: 0 pass · 1 check failed · 2 configuration, gh or git error.
 """
 
 import argparse
+import ast
 import json
 import re
 import subprocess
@@ -280,6 +284,11 @@ def build_pr(repo_kind, key, released=False, runner=run, root=REPO_ROOT, out=pri
     return 0
 
 
+_YAML_QUOTED_OR_COMMENT = re.compile(
+    r"""\"(?:\\.|[^\"\\])*\"|'(?:''|[^'])*'|(?P<comment>(?:^|\s)#.*$)"""
+)
+
+
 def setting_problems(text, name, value, on_lines_with=None):
     """Why ``text`` does not set ``name`` to ``value`` everywhere it should."""
     # A comma ends the value only where it starts the next NAME= assignment:
@@ -290,8 +299,10 @@ def setting_problems(text, name, value, on_lines_with=None):
     )
     problems, seen, anchored = [], 0, 0
     for number, line in enumerate(text.splitlines(), 1):
-        if line.lstrip().startswith("#"):
-            continue
+        for match in _YAML_QUOTED_OR_COMMENT.finditer(line):
+            if match.group("comment") is not None:
+                line = line[: match.start()]
+                break
         values = token.findall(line)
         for found in values:
             seen += 1
@@ -333,6 +344,36 @@ def release_config(
     return 0
 
 
+def step_image_default(value, runner=run, root=REPO_ROOT, out=print):
+    cwd, commit, tag = production_ref("backend", runner, root)
+    source = _need(
+        ["show", f"{commit}:config.py"], cwd, runner, f"{tag} Backend has no config.py"
+    )
+    try:
+        tree = ast.parse(source)
+    except SyntaxError as exc:
+        raise ArtifactError(f"{tag} Backend config.py is syntax-invalid") from exc
+    assignments = [
+        node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "STEP_IMAGE_MODEL"
+            for target in node.targets
+        )
+    ]
+    expected = ast.parse(
+        f'os.getenv("GEMINI_STEP_IMAGE_MODEL") or {value!r}', mode="eval"
+    ).body
+    if len(assignments) != 1 or ast.dump(assignments[0]) != ast.dump(expected):
+        out(
+            f"FAIL: Backend {commit[:9]} in {tag} does not default STEP_IMAGE_MODEL to {value}"
+        )
+        return 1
+    out(f"PASS: Backend {commit[:9]} in {tag} defaults STEP_IMAGE_MODEL to {value}")
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -363,6 +404,11 @@ def main(argv=None):
         default=None,
         help="every uncommented line containing this text must set the name too",
     )
+    step = sub.add_parser(
+        "step-image-default",
+        help="verify the Backend step-image fallback at the release pin",
+    )
+    step.add_argument("--value", required=True)
     args = p.parse_args(argv)
     if args.cmd == "build-pr" and not _KEY.match(args.key):
         print("CONFIG ERROR: %r is not a Jira key" % args.key, file=sys.stderr)
@@ -373,6 +419,8 @@ def main(argv=None):
     try:
         if args.cmd == "release-config":
             return release_config(args.path, args.name, args.value, args.on_lines_with)
+        if args.cmd == "step-image-default":
+            return step_image_default(args.value)
         return build_pr(args.repo, args.key, released=args.released)
     except ArtifactError as exc:
         print("ERROR: %s" % exc, file=sys.stderr)

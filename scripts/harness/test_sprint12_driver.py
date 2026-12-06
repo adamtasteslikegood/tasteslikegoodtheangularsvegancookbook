@@ -485,6 +485,11 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
             "--value gemini-3.1-flash-lite-image --on-lines-with GEMINI_IMAGE_MODEL=",
             cmds("T20"),
         )
+        self.assertIn(
+            "python3 scripts/harness/sprint12_artifact.py step-image-default "
+            "--value gemini-3.1-flash-lite-image",
+            cmds("T20"),
+        )
         for task in self.plan["tasks"]:
             for check in task["verification"]:
                 self.assertNotIn("git show origin/main:", check["cmd"], task["id"])
