@@ -613,7 +613,17 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
         ancestry = [c for c in cmds if "merge-base --is-ancestor" in c][0]
         self.assertIn("git rev-parse --is-shallow-repository", ancestry)
         self.assertIn("git -C Backend rev-parse --is-shallow-repository", ancestry)
-        self.assertIn("git -C Backend fetch -q --unshallow origin", ancestry)
+        self.assertIn(
+            "git -C Backend fetch -q --no-recurse-submodules --unshallow origin",
+            ancestry,
+        )
+        self.assertNotIn("origin/chore/refactor_argon_integration", ancestry)
+        self.assertIn("+refs/heads/dev:refs/remotes/origin/dev", ancestry)
+        for sha in (
+            "269f1481c476ce0a57c601e5fbf8473042b86793",
+            "f962f96ac82bc4e3d1d8aecd583b20d4b67edb2e",
+        ):
+            self.assertIn(f"merge-base --is-ancestor {sha} origin/dev", ancestry)
         board = [c for c in cmds if "--require-done" in c]
         self.assertEqual(len(board), 1)
         for key in ("KAN-479", "KAN-466", "KAN-467"):

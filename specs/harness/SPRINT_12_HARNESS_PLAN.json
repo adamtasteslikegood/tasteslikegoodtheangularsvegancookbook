@@ -890,7 +890,7 @@
       "depends_on": ["T0"],
       "skill": "pm-skills",
       "skill_path": "project-management/skills/pm-skills/SKILL.md",
-      "objective": "Mid-sprint addition (Adam, 2026-10-27), done on 2026-10-28: after G4 (#3776) merged following its required C4 human check-in, chore/refactor_argon_integration (KAN-460..KAN-467, synced with dev by KAN-479) was promoted to dev in Backend (#455) and the cookbook (#3790) before anything else landed, and shipped as v0.7.5. Every other pending Sprint 12 task depends on this task. Re-plan 2026-12-06 (Adam): the refactor is done; the structural check `refactor_hard_gate.py --structural-only` is removed from this task because the code has evolved since the promotion (it passed on 2026-10-30, evidence on RCP-190, and two files have since grown past their ceilings with feature work).",
+      "objective": "Mid-sprint addition (Adam, 2026-10-27), done on 2026-10-28: after G4 (#3776) merged following its required C4 human check-in, chore/refactor_argon_integration (KAN-460..KAN-467, synced with dev by KAN-479) was promoted to dev in Backend (#455) and the cookbook (#3790) before anything else landed, and shipped as v0.7.5. Every other pending Sprint 12 task depends on this task. Re-plan 2026-12-06 (Adam): the refactor is done; the structural check `refactor_hard_gate.py --structural-only` is removed from this task because the code has evolved since the promotion (it passed on 2026-10-30, evidence on RCP-190, and two files have since grown past their ceilings with feature work). The ancestry check uses the two recorded promotion merge commits, so a checkout does not need an integration-branch ref.",
       "suggested_tools": [
         "scripts/harness/refactor_hard_gate.py",
         "scripts/git/branch-preflight.sh"
@@ -902,7 +902,7 @@
           "kind": "board"
         },
         {
-          "cmd": "(test \"$(git rev-parse --is-shallow-repository)\" = false || git fetch -q --unshallow origin) && git fetch -q origin && git merge-base --is-ancestor origin/chore/refactor_argon_integration origin/dev && (test \"$(git -C Backend rev-parse --is-shallow-repository)\" = false || git -C Backend fetch -q --unshallow origin) && git -C Backend fetch -q origin && git -C Backend merge-base --is-ancestor origin/chore/refactor_argon_integration origin/dev",
+          "cmd": "(test \"$(git rev-parse --is-shallow-repository)\" = false || git fetch -q --no-recurse-submodules --unshallow origin +refs/heads/dev:refs/remotes/origin/dev) && git fetch -q --no-recurse-submodules origin +refs/heads/dev:refs/remotes/origin/dev && git merge-base --is-ancestor 269f1481c476ce0a57c601e5fbf8473042b86793 origin/dev && (test \"$(git -C Backend rev-parse --is-shallow-repository)\" = false || git -C Backend fetch -q --no-recurse-submodules --unshallow origin +refs/heads/dev:refs/remotes/origin/dev) && git -C Backend fetch -q --no-recurse-submodules origin +refs/heads/dev:refs/remotes/origin/dev && git -C Backend merge-base --is-ancestor f962f96ac82bc4e3d1d8aecd583b20d4b67edb2e origin/dev",
           "expect_exit": 0,
           "kind": "artifact"
         },
