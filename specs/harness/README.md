@@ -72,6 +72,12 @@ makes the gate fail while any of their rows is still in Sprint 12.
 
 ### Day-1 Cutover & `harness-qa-loop` Kickoff (ran on 2026-10-21; kept as the record)
 
+Do not replay the cutover or bootstrap below. After the re-plan PR is approved
+and merged, start `T0`, then `T19` and `T23`, then `T2`. For each already-landed
+task, record the existing execution with its Jira/PR evidence and run controller
+verification. Record required manual evidence only after reading it. The plan's
+`replan.done` list is historical; never seed verified state from it.
+
 ```bash
 HC="${HARNESS_CONTROLLER:-$HOME/.claude/plugins/cache/claude-code-skills/agent-harness/1.0.0/skills/agent-harness/scripts/loop_controller.py}"
 export HARNESS_CONTROLLER="$HC"

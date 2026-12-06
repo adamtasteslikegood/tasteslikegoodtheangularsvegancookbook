@@ -61,7 +61,7 @@
       "depends_on": [],
       "skill": "pm-skills",
       "skill_path": "project-management/skills/pm-skills/SKILL.md",
-      "objective": "Day-1 Sprint 12 cutover: once Sprint 11 (id 121) is closed, run `python3 scripts/harness/sprint12_driver.py --day1-cutover` (or `python3 scripts/harness/sprint12_hard_gate.py --bootstrap-charter`) to check Sprint 11 spillover, remove superseded Done pair KAN-346/RCP-147 from Sprint 12, retitle the 8 carried RCP acceptance rows to `S12 acceptance: ...`, mint the Sprint 12 charter KAN task and the 9 new RCP acceptance stories under Epic RCP-119, add all committed KAN and RCP rows to Sprint 12 (id 122), start Sprint 12, sync `specs/SPRINT_12_PLAN.md` to Confluence via `npm run pm:sync`, and pass `--charter` + `check_sprint_lane.sh`. Status at the 2026-12-06 re-plan: the cutover ran on 2026-10-21 (KAN-468 / RCP-183 Done, cookbook #3750). Never re-run `--bootstrap-charter` or `--day1-cutover`; this task is verification only, and it must be verified before Sprint 12 is closed in Jira, because `--charter` requires the sprint to be active.",
+      "objective": "Verify the Sprint 12 cutover that ran on 2026-10-21 (KAN-468 / RCP-183, cookbook #3750). Record that existing execution, then verify the current board and lane while Sprint 12 is still active. This is verification only: do not replay the day-1 cutover or charter bootstrap.",
       "suggested_tools": [
         "scripts/harness/sprint12_driver.py",
         "scripts/harness/sprint12_hard_gate.py",
@@ -549,7 +549,7 @@
       "depends_on": ["T0", "T23"],
       "skill": "senior-frontend",
       "skill_path": "engineering-team/skills/senior-frontend/SKILL.md",
-      "objective": "Implement Agent Readiness AR-11 (KAN-400): register feature-detected WebMCP tools (`search_recipes`, `get_recipe`) via `navigator.modelContext` on both the Angular SPA and Flask public pages (`/r/<slug>`, `/browse`), backed by `GET /api/agent/tools`, `POST /api/agent/tools/<name>`, and `GET /api/recipes/public/<slug>`. Use the existing public read tools only; do not register generation tools. Test contract: `webmcp.test.ts` (feature detection, both tool schemas and callbacks) and `tests/test_webmcp_public_pages.py` (both Flask routes load the bundled script).",
+      "objective": "Implement Agent Readiness AR-11 (KAN-400): register feature-detected WebMCP tools (`search_recipes`, `get_recipe`) via `navigator.modelContext` on both the Angular SPA and Flask public pages (`/r/<slug>`, `/browse`), using `GET /api/agent/tools` for the tool definitions and `POST /api/agent/tools/search_recipes` and `POST /api/agent/tools/get_recipe` for execution. Use the existing public read tools only; do not register generation tools. Test contract: `webmcp.test.ts` (feature detection, both tool schemas and callbacks) and `tests/test_webmcp_public_pages.py` (both Flask routes load the bundled script).",
       "suggested_tools": ["npm test", "pytest"],
       "verification": [
         {
@@ -583,7 +583,7 @@
           "kind": "manual-evidence"
         }
       ],
-      "done_when": "`search_recipes` and `get_recipe` register cleanly when `navigator.modelContext` is present (and no-op when absent) across SPA and SSR pages via `/api/agent/tools` and `/api/recipes/public/<slug>`, the changes are in the release and verified in production, and KAN-400 / RCP-S12-S13 are Done.",
+      "done_when": "`search_recipes` and `get_recipe` register cleanly when `navigator.modelContext` is present (and no-op when absent) across SPA and SSR pages via the two read-only `/api/agent/tools/<name>` endpoints, the changes are in the release and verified in production, and KAN-400 / RCP-S12-S13 are Done.",
       "max_attempts": 3,
       "status": "pending"
     },
@@ -1026,6 +1026,7 @@
       "KAN-353": "Take the home page Search Console reading now; attach the actual reading before closing.",
       "KAN-354": "Take one tag hub crawl/index reading now, as the pre-S7 baseline; attach the actual reading before closing."
     },
-    "advisory_disposition": "KAN-390 closed: v0.6.2 PR #405 review was advisory, with no blocking findings and no changes applied."
+    "advisory_disposition": "KAN-390 closed: v0.6.2 PR #405 review was advisory, with no blocking findings and no changes applied.",
+    "landed_evidence": "The done list is historical, not preverified state. After plan approval and merge, start T0, then T19 and T23, then T2; record each landed execution with its Jira/PR evidence and run controller verification. Do not repeat the build or the Jira cutover and do not seed verified state."
   }
 }

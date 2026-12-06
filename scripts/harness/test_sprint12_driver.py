@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -522,16 +523,17 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
             )
 
     def test_skill_paths_resolve_in_the_marketplace_repository(self):
-        # skill_path is relative to the marketplace repository the plan names
-        # in replan.skills_source, not to this repository. CI has no checkout
-        # of it, so this resolves the paths only when HARNESS_SKILLS_ROOT
-        # points at one; the shape of the locator is always checked.
         source = self.plan["replan"]["skills_source"]
         self.assertRegex(source["repo"], r"^[\w.-]+/[\w.-]+$")
         self.assertRegex(source["commit"], r"^[0-9a-f]{40}$")
         root = os.environ.get("HARNESS_SKILLS_ROOT")
         if not root:
+            self.assertNotEqual(os.environ.get("GITHUB_ACTIONS"), "true")
             self.skipTest("HARNESS_SKILLS_ROOT is not set")
+        head = subprocess.check_output(
+            ["git", "-C", root, "rev-parse", "HEAD"], text=True
+        ).strip()
+        self.assertEqual(head, source["commit"])
         for task in self.plan["tasks"]:
             skill_md = Path(root) / task["skill_path"]
             self.assertTrue(skill_md.is_file(), "%s: %s" % (task["id"], skill_md))
@@ -546,7 +548,6 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
         # the variable unset; run here against stand-in config modules, it
         # passes for the chosen model and fails for any other default.
         import shlex
-        import subprocess
 
         by_id = {t["id"]: t for t in self.plan["tasks"]}
         cmds = [c["cmd"] for c in by_id["T20"]["verification"]]
@@ -711,6 +712,16 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
                 )
                 for case in cases:
                     self.assertTrue(any(cmd.endswith(f" {case}") for cmd in commands))
+
+    def test_landed_cutover_is_read_only_and_not_preverified(self):
+        tasks = {task["id"]: task for task in self.plan["tasks"]}
+        t0 = tasks["T0"]
+        self.assertFalse(t0.get("carried_to"))
+        self.assertEqual(t0["status"], "pending")
+        self.assertIn("verification only", t0["objective"])
+        for check in t0["verification"]:
+            self.assertNotIn("--bootstrap-charter", check["cmd"])
+            self.assertNotIn("--day1-cutover", check["cmd"])
 
 
 if __name__ == "__main__":

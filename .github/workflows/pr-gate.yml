@@ -112,12 +112,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: adamtasteslikegood/alirez-claude-skills
+          ref: 0241f43765572f15146fcef692defbf96d473f37
+          path: .harness-skills
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       # Stdlib only; Jira is mocked, so no secrets are needed. These tests guard
       # the sprint hard gates against vacuous passes (KAN-260).
       - name: Run sprint hard-gate unit tests
+        env:
+          HARNESS_SKILLS_ROOT: ${{ github.workspace }}/.harness-skills
         run: python3 -m unittest scripts/harness/test_sprint9_harness.py scripts/harness/test_sprint10_hard_gate.py scripts/harness/test_sprint10_driver.py scripts/harness/test_sprint11_hard_gate.py scripts/harness/test_sprint11_driver.py scripts/harness/test_sprint12_hard_gate.py scripts/harness/test_sprint12_driver.py scripts/harness/test_sprint12_artifact.py scripts/harness/test_refactor_harness.py
       # Stubs `claude` and the publisher. Pins the summarizer to no tools, settings
       # or plugins, the only guard on those flags (KAN-419).
