@@ -1,6 +1,6 @@
 {
   "schema": "agent-harness/plan.v1",
-  "goal": "Deliver Sprint 12 (Sprint id 122 on RCP Scrum Board 168, under Epic RCP-119, 2026-10-23 to 2026-12-18 as re-planned by Adam on 2026-12-06): first ship Recipe Feedback Phase 1 to production (KAN-356 / RCP-150) with the JSON 400 fix (KAN-426) and the 24px page links (KAN-421), on the released md4a-fastapi (KAN-411, done); then finish the engine that fills Google's recommended Recipe fields on every published recipe and at publish time: step illustrations (KAN-472), per-serving nutrition (KAN-424), a stored cuisine (KAN-423) and the three image crops (KAN-435); make every recipe tag a link to a hub page that lists its recipes (KAN-389); and close the process lane (KAN-188, KAN-429/KAN-402, KAN-390). Already done: the charter cutover (KAN-468), the image spinner (KAN-459) and the refactor promotion (KAN-479). Out of the sprint by the re-plan: the author display name (KAN-434) and the articles (KAN-277), dropped; KAN-290, KAN-334, KAN-347, KAN-336, KAN-337, KAN-400, KAN-404 and KAN-425, rolled.",
+  "goal": "Deliver Sprint 12 (Sprint id 122 on RCP Scrum Board 168, under Epic RCP-119, 2026-10-23 to 2026-12-18 as re-planned by Adam on 2026-12-06): first ship Recipe Feedback Phase 1 to production (KAN-356 / RCP-150) with the JSON 400 fix (KAN-426) and the 24px page links (KAN-421), on the released md4a-fastapi (KAN-411, done); then finish the engine that fills Google's recommended Recipe fields on every published recipe and at publish time: step illustrations (KAN-472), per-serving nutrition (KAN-424), a stored cuisine (KAN-423) and the three image crops (KAN-435); make every recipe tag a link to a hub page that lists its recipes (KAN-389); finish the SPA publish-state toggle (KAN-334), read-only WebMCP tools (KAN-400), and agent tools limits/comment (KAN-404); and close the process lane (KAN-188, KAN-429/KAN-402, KAN-390). Already done: the charter cutover (KAN-468), the image spinner (KAN-459) and the refactor promotion (KAN-479). Out of the sprint by the re-plan: the author display name (KAN-434) and the articles (KAN-277), dropped; KAN-290, KAN-347, KAN-336, KAN-337 and KAN-425, rolled.",
   "domain": "project-management",
   "compiled_at": "2026-10-18",
   "charter": "specs/SPRINT_12_PLAN.md",
@@ -36,7 +36,7 @@
       "must_not_touch": [".github/workflows/", "scripts/pm/", "scripts/harness/"]
     },
     "Ops": {
-      "scope": "Backend publish-gate review follow-ups (KAN-336) and psycopg 3 + SQLAlchemy 2.1 migration with staging soak (KAN-425).",
+      "scope": "Rolled: Backend publish-gate review follow-ups (KAN-336) and psycopg 3 migration with staging soak (KAN-425); keep SQLAlchemy below 2.1.",
       "must_not_touch": [".github/workflows/", "scripts/pm/", "scripts/harness/"]
     },
     "Agent": {
@@ -253,7 +253,7 @@
       "depends_on": ["T0", "T23"],
       "skill": "senior-frontend",
       "skill_path": "engineering-team/skills/senior-frontend/SKILL.md",
-      "objective": "Fix SPA publish toggle stale state in unrefreshed tabs by syncing `isPublished` / `publishedSlug` with the server before acting, and display the right explanation for legacy manual rows that carry a `sourceSlug`.",
+      "objective": "Fix SPA publish toggle stale state in unrefreshed tabs by syncing `isPublished` / `publishedSlug` with the server before acting, and display the right explanation for legacy manual rows that carry a `sourceSlug`. Test contract: `publish-toggle-sync.test.ts` covers stale server state before action and the legacy manual `sourceSlug` explanation.",
       "suggested_tools": ["npm test"],
       "verification": [
         {
@@ -262,20 +262,24 @@
           "kind": "board"
         },
         {
-          "cmd": "python3 scripts/harness/sprint12_artifact.py build-pr --repo cookbook --key KAN-334",
+          "cmd": "python3 scripts/harness/sprint12_artifact.py build-pr --repo cookbook --key KAN-334 --released",
           "expect_exit": 0,
           "kind": "artifact"
         },
         {
-          "cmd": "MANUAL: Unrefreshed-tab publish toggle sync and legacy manual sourceSlug explanation verified on RCP-135",
+          "cmd": "npm test -- --run publish-toggle-sync.test.ts",
+          "expect_exit": 0,
+          "kind": "artifact"
+        },
+        {
+          "cmd": "MANUAL: On production, verify an unfocused tab uses the latest server publish state before acting, notifies the user if it changed, and shows the manual-row explanation for a legacy sourceSlug. Record on RCP-135.",
           "expect_exit": 0,
           "kind": "manual-evidence"
         }
       ],
-      "done_when": "SPA publish toggle reflects server state in unrefreshed tabs, legacy manual rows with sourceSlug show the right explanation, and KAN-334 / RCP-135 are Done.",
+      "done_when": "SPA publish toggle reflects server state in unrefreshed tabs, legacy manual rows with sourceSlug show the right explanation, the changes are in the release and verified in production, and KAN-334 / RCP-135 are Done.",
       "max_attempts": 3,
-      "status": "pending",
-      "carried_to": "the next sprint — rolled out of Sprint 12 in the 2026-12-06 re-plan"
+      "status": "pending"
     },
     {
       "id": "T6",
@@ -321,7 +325,7 @@
       "depends_on": ["T0", "T1", "T6", "T10", "T23"],
       "skill": "senior-backend",
       "skill_path": "engineering-team/skills/senior-backend/SKILL.md",
-      "objective": "Re-scoped by Adam on 2026-12-06: every recipe tag on `/r/<slug>` and `/browse` is a link to its hub page `/browse/tag/<tag-slug>`. A hub is one template that lists every published public recipe carrying the tag. A hub exists for any tag with at least 1 such recipe (`min_recipes = 1`, replacing the 3-recipe threshold and the `/browse?tag=` fallback); a tag with no published recipe has no hub page (HTTP 404) and is never linked; no hub renders an empty list, `NaN` or placeholder content. Hubs with 3 or more recipes are indexable and in `/sitemap.xml` with `CollectionPage` + `ItemList` + `BreadcrumbList` JSON-LD; hubs with 1 or 2 recipes carry `noindex, follow` and stay out of the sitemap. The metadata-engine tag-vocabulary item is removed. A hub for a tag outside the twelve curated hubs of KAN-274 (`Backend/services/tag_hubs.py`) lists only recipes that carry that tag. Draft, pending Adam: the curated hubs keep their alias groups (`brunch` under `breakfast`), and a tag that is an alias of a curated hub links to that hub. Test-name contract: one Backend test whose name contains `tag_hub` and `one_recipe`, one whose name contains `tag_hub` and `no_recipes`, and one whose name contains `tag_hub` and `own_tag` (two recipes with two different tags outside the curated groups: each hub lists its own recipe and not the other).",
+      "objective": "Re-scoped by Adam on 2026-12-06: every recipe tag on `/r/<slug>` and `/browse` links to `/browse/tag/<tag-slug>` for its exact tag or existing curated group. A single hub template lists every published public recipe matching that exact tag or group. A hub exists for any tag or curated group with at least 1 matching recipe (`min_recipes = 1`, replacing the 3-recipe threshold and the `/browse?tag=` fallback); an empty tag or group has no hub page (HTTP 404) and is never linked; no hub renders an empty list, `NaN` or placeholder content. Hubs with 3 or more recipes are indexable and in `/sitemap.xml` with `CollectionPage` + `ItemList` + `BreadcrumbList` JSON-LD; hubs with 1 or 2 recipes carry `noindex, follow` and stay out of the sitemap. The metadata-engine tag-vocabulary item is removed. A hub for a tag outside the twelve curated hubs of KAN-274 (`Backend/services/tag_hubs.py`) lists only recipes that carry that tag. Adam confirmed on 2026-12-06: the curated hubs keep their alias groups (`brunch` under `breakfast`), and a tag that is an alias of a curated hub links to that hub. Test-name contract: one Backend test whose name contains `tag_hub` and `one_recipe`, one whose name contains `tag_hub` and `no_recipes`, and one whose name contains `tag_hub` and `own_tag` (two recipes with two different tags outside the curated groups: each hub lists its own recipe and not the other).",
       "suggested_tools": ["pytest"],
       "verification": [
         {
@@ -350,12 +354,12 @@
           "kind": "artifact"
         },
         {
-          "cmd": "MANUAL: On production: a tag with exactly 1 published recipe returns its hub with that recipe listed, a tag with no published recipe returns 404, every tag chip on /r/<slug> and /browse links to a hub that returns 200, no hub shows NaN or placeholder text, and the robots and sitemap state of one hub under 3 recipes and one hub with 3 or more, recorded on RCP-159",
+          "cmd": "MANUAL: On production: a tag with exactly 1 published recipe returns its hub with that recipe listed, a tag with no published recipe returns 404, every tag chip on /r/<slug> and /browse links to a hub that returns 200, no hub shows NaN or placeholder text, the curated `brunch` tag links to the existing `breakfast` hub without splitting that group, and the robots and sitemap state of one hub under 3 recipes and one hub with 3 or more, recorded on RCP-159",
           "expect_exit": 0,
           "kind": "manual-evidence"
         }
       ],
-      "done_when": "Every recipe tag links to a `/browse/tag/<slug>` hub that lists every published recipe carrying it, a hub exists for any tag with at least 1 published recipe and for no other, no hub is empty or shows NaN or placeholder content, the change is in production, and KAN-389 / RCP-159 are Done.",
+      "done_when": "Each visible recipe tag links to its own exact-tag hub or the matching curated hub; tags or curated groups with at least one matching published recipe get a nonempty hub, empty tags or groups have no hub, hubs with 1 or 2 recipes are noindex, follow and excluded from the sitemap, the change is in production, and KAN-389 / RCP-159 are Done.",
       "max_attempts": 3,
       "status": "pending"
     },
@@ -545,7 +549,7 @@
       "depends_on": ["T0", "T23"],
       "skill": "senior-frontend",
       "skill_path": "engineering-team/skills/senior-frontend/SKILL.md",
-      "objective": "Implement Agent Readiness AR-11 (KAN-400): register feature-detected WebMCP tools (`search_recipes`, `get_recipe`) via `navigator.modelContext` on both the Angular SPA and Flask public pages (`/r/<slug>`, `/browse`), backed by `GET /api/agent/tools`, `POST /api/agent/tools/<name>`, and `GET /api/recipes/public/<slug>`.",
+      "objective": "Implement Agent Readiness AR-11 (KAN-400): register feature-detected WebMCP tools (`search_recipes`, `get_recipe`) via `navigator.modelContext` on both the Angular SPA and Flask public pages (`/r/<slug>`, `/browse`), backed by `GET /api/agent/tools`, `POST /api/agent/tools/<name>`, and `GET /api/recipes/public/<slug>`. Use the existing public read tools only; do not register generation tools. Test contract: `webmcp.test.ts` (feature detection, both tool schemas and callbacks) and `tests/test_webmcp_public_pages.py` (both Flask routes load the bundled script).",
       "suggested_tools": ["npm test", "pytest"],
       "verification": [
         {
@@ -554,20 +558,34 @@
           "kind": "board"
         },
         {
-          "cmd": "python3 scripts/harness/sprint12_artifact.py build-pr --repo cookbook --key KAN-400",
+          "cmd": "python3 scripts/harness/sprint12_artifact.py build-pr --repo cookbook --key KAN-400 --released",
           "expect_exit": 0,
           "kind": "artifact"
         },
         {
-          "cmd": "MANUAL: Feature-detected navigator.modelContext registration for search_recipes and get_recipe (backed by /api/agent/tools and /api/recipes/public/<slug>) verified on SPA and Flask public pages on RCP-S12-S13",
+          "cmd": "python3 scripts/harness/sprint12_artifact.py build-pr --repo backend --key KAN-400 --released",
+          "expect_exit": 0,
+          "kind": "artifact"
+        },
+        {
+          "cmd": "npm test -- --run webmcp.test.ts",
+          "expect_exit": 0,
+          "kind": "artifact"
+        },
+        {
+          "cmd": "cd Backend && uv run pytest -q tests/test_webmcp_public_pages.py",
+          "expect_exit": 0,
+          "kind": "artifact"
+        },
+        {
+          "cmd": "MANUAL: In a browser on the production Angular home and signed-in app and the Flask /r/<slug> and /browse pages, exercise both read-only tools against published data; verify pages still work without navigator.modelContext. Record on RCP-S12-S13.",
           "expect_exit": 0,
           "kind": "manual-evidence"
         }
       ],
-      "done_when": "`search_recipes` and `get_recipe` register cleanly when `navigator.modelContext` is present (and no-op when absent) across SPA and SSR pages via `/api/agent/tools` and `/api/recipes/public/<slug>`, and KAN-400 / RCP-S12-S13 are Done.",
+      "done_when": "`search_recipes` and `get_recipe` register cleanly when `navigator.modelContext` is present (and no-op when absent) across SPA and SSR pages via `/api/agent/tools` and `/api/recipes/public/<slug>`, the changes are in the release and verified in production, and KAN-400 / RCP-S12-S13 are Done.",
       "max_attempts": 3,
-      "status": "pending",
-      "carried_to": "the next sprint — rolled out of Sprint 12 in the 2026-12-06 re-plan"
+      "status": "pending"
     },
     {
       "id": "T14",
@@ -577,8 +595,8 @@
       "depends_on": ["T0", "T23"],
       "skill": "senior-backend",
       "skill_path": "engineering-team/skills/senior-backend/SKILL.md",
-      "objective": "Resolve the advisory follow-up items from PR #3671 on agent tools limits and comments (KAN-404).",
-      "suggested_tools": ["pytest"],
+      "objective": "Resolve the advisory follow-up items from PR #3671 on agent tools limits and comments (KAN-404). The advisory concerns the Express limiter and write-pause comment in cookbook PR #3671. Test contract: `agent-tools-limits.test.ts` covers the reviewed limiter behavior; retain the distinction between read tools and generation limits.",
+      "suggested_tools": ["npm test"],
       "verification": [
         {
           "cmd": "python3 scripts/harness/sprint12_hard_gate.py --require-done --issues KAN-404 RCP-S12-S14",
@@ -586,20 +604,29 @@
           "kind": "board"
         },
         {
-          "cmd": "python3 scripts/harness/sprint12_artifact.py build-pr --repo backend --key KAN-404",
+          "cmd": "python3 scripts/harness/sprint12_artifact.py build-pr --repo cookbook --key KAN-404 --released",
           "expect_exit": 0,
           "kind": "artifact"
         },
         {
-          "cmd": "MANUAL: Agent tools limits and comment follow-ups from PR #3671 verified and recorded on RCP-S12-S14",
+          "cmd": "npm test -- --run agent-tools-limits.test.ts",
+          "expect_exit": 0,
+          "kind": "artifact"
+        },
+        {
+          "cmd": "npm run lint && npm run type-check",
+          "expect_exit": 0,
+          "kind": "artifact"
+        },
+        {
+          "cmd": "MANUAL: On RCP-S12-S14, record the production limiter regression check and the disposition of each PR #3671 advisory item, including the shared limit and the write-pause wording.",
           "expect_exit": 0,
           "kind": "manual-evidence"
         }
       ],
-      "done_when": "Agent tools limits/comments advisory follow-up is merged and verified, and KAN-404 / RCP-S12-S14 are Done.",
+      "done_when": "Express agent-tool limit and comment follow-ups from PR #3671 are verified in production, lint and type checks pass, and KAN-404 / RCP-S12-S14 are Done.",
       "max_attempts": 3,
-      "status": "pending",
-      "carried_to": "the next sprint — rolled out of Sprint 12 in the 2026-12-06 re-plan"
+      "status": "pending"
     },
     {
       "id": "T15",
@@ -636,7 +663,7 @@
       "depends_on": ["T0", "T12", "T23"],
       "skill": "senior-backend",
       "skill_path": "engineering-team/skills/senior-backend/SKILL.md",
-      "objective": "Migrate Backend Postgres driver from `psycopg2-binary` to `psycopg[binary]` v3 and upgrade SQLAlchemy to `>= 2.1` (KAN-425), normalizing `postgresql://` / `postgres://` URLs to `postgresql+psycopg://` and verifying on staging first (Retro R-7 / KAN-324 lesson) before production release.",
+      "objective": "Migrate Backend Postgres driver from `psycopg2-binary` to `psycopg[binary]` v3 while holding SQLAlchemy below `2.1` (KAN-425), normalizing `postgresql://` / `postgres://` URLs to `postgresql+psycopg://` and verifying on staging first (Retro R-7 / KAN-324 lesson) before production release.",
       "suggested_tools": ["pytest", "uv"],
       "verification": [
         {
@@ -655,15 +682,15 @@
           "kind": "artifact"
         },
         {
-          "cmd": "MANUAL: Staging deploy soak of psycopg 3 + SQLAlchemy 2.1 (/api/health 200, Alembic migration clean, >=10 DB queries 0 driver errors) recorded on RCP-S12-S16 before prod release",
+          "cmd": "MANUAL: Staging deploy soak of psycopg 3 + SQLAlchemy below 2.1 (/api/health 200, Alembic migration clean, >=10 DB queries 0 driver errors) recorded on RCP-S12-S16 before prod release",
           "expect_exit": 0,
           "kind": "manual-evidence"
         }
       ],
-      "done_when": "Backend runs `psycopg` 3 and SQLAlchemy 2.1 on staging and production with 0 driver errors, Dependabot PR Backend#421 is closed, and KAN-425 / RCP-S12-S16 are Done.",
+      "done_when": "Backend runs `psycopg` 3 with SQLAlchemy below 2.1 on staging and production with 0 driver errors, and KAN-425 / RCP-S12-S16 are Done.",
       "max_attempts": 3,
       "status": "pending",
-      "carried_to": "the next sprint — rolled out of Sprint 12 in the 2026-12-06 re-plan"
+      "carried_to": "the next sprint — rolled out of Sprint 12 in the 2026-12-06 re-plan; keep SQLAlchemy below 2.1"
     },
     {
       "id": "T17",
@@ -982,7 +1009,7 @@
     ],
     "done": ["charter", "S2", "S17", "S21"],
     "dropped": ["S3", "S15"],
-    "rolled": ["S4", "S5", "S8", "S11", "S12", "S13", "S14", "S16"],
+    "rolled": ["S4", "S8", "S11", "S12", "S16"],
     "scope_state": "specs/harness/sprint12_rcp_map.json dropped_sis lists every dropped or rolled SI; the gate fails while any of their rows is still in Sprint 12",
     "checks": "Board checks require Done. A build PR is proven by scripts/harness/sprint12_artifact.py (exact key in the title of a merged build-type PR into dev; --released: in the newest release tag, which is what deploys), never by a fuzzy PR search. T23 no longer runs refactor_hard_gate.py: the code has evolved since the promotion.",
     "freeze": "Adam's 2026-12-06 instruction to finish feedback and the rich-results engine overrides the charter's fix-only freeze from 2026-11-06.",
@@ -993,6 +1020,12 @@
       "commit": "0241f43765572f15146fcef692defbf96d473f37",
       "marketplace": "claude-code-skills",
       "check": "HARNESS_SKILLS_ROOT=<checkout of repo at commit> python3 -m unittest scripts/harness/test_sprint12_driver.py resolves every skill_path and reads its SKILL.md"
-    }
+    },
+    "restored": ["S5", "S13", "S14"],
+    "dated_checks": {
+      "KAN-353": "Take the home page Search Console reading now; attach the actual reading before closing.",
+      "KAN-354": "Take one tag hub crawl/index reading now, as the pre-S7 baseline; attach the actual reading before closing."
+    },
+    "advisory_disposition": "KAN-390 closed: v0.6.2 PR #405 review was advisory, with no blocking findings and no changes applied."
   }
 }

@@ -57,9 +57,10 @@ SI (`T1` to `T16` are `S1` to `S16`; `T19` to `T23` are the mid-sprint additions
 
 **Re-plan of 2026-12-06 (Adam).** The sprint passed its 2026-11-06 end date and was
 re-planned: feedback to production first, then the rich-results engine. `S3` and `S15`
-were dropped and the unstarted follow-ups rolled; the full table is in the charter's
-[Section 9](../SPRINT_12_PLAN.md#re-plan-of-2026-12-06-adam). The plan marks those
-tasks `carried_to`, and `sprint12_rcp_map.json` lists their SIs in `dropped_sis`, which
+were dropped; `S4`, `S8`, `S11`, `S12` and `S16` rolled. `S5`, `S13` and `S14` stay
+in Sprint 12 with independent acceptance checks. The full table is in the charter's
+[Section 9](../SPRINT_12_PLAN.md#re-plan-of-2026-12-06-adam). The plan marks only
+the dropped and rolled tasks `carried_to`, and `sprint12_rcp_map.json` lists their SIs in `dropped_sis`, which
 makes the gate fail while any of their rows is still in Sprint 12.
 
 | File                                                                                         | Role                                                                                                                                                                                                                                                                              |

@@ -370,7 +370,6 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
             "T9",
             "T11",
             "T12",
-            "T14",
             "T16",
             "T20",
             "T21",
@@ -420,8 +419,7 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
                 continue
             with self.subTest(tid=t["id"]):
                 self.assertTrue(
-                    "--require-done" in c["cmd"]
-                    or "--verify-process-lane" in c["cmd"],
+                    "--require-done" in c["cmd"] or "--verify-process-lane" in c["cmd"],
                     c["cmd"],
                 )
 
@@ -447,7 +445,10 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
             ("T10", "cookbook", "KAN-421"),
         ):
             with self.subTest(tid=tid, repo=repo):
-                self.assertIn(build % (repo, key), [c["cmd"] for c in by_id[tid]["verification"]])
+                self.assertIn(
+                    build % (repo, key),
+                    [c["cmd"] for c in by_id[tid]["verification"]],
+                )
         # No surviving task proves a build by "merged into dev" alone.
         for task in self.plan["tasks"]:
             if task.get("carried_to"):
@@ -497,7 +498,13 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
             [c["cmd"] for c in checks if c["kind"] == "artifact"],
         )
         manual = [c["cmd"] for c in checks if c["kind"] == "manual-evidence"]
-        self.assertTrue([c for c in manual if "Backfill report covering every published recipe" in c])
+        self.assertTrue(
+            [
+                c
+                for c in manual
+                if "Backfill report covering every published recipe" in c
+            ]
+        )
 
     def test_every_task_names_a_live_skill_by_a_path_that_is_not_one_machine_s(self):
         # The gstack `investigate` skill was retired upstream on 2026-11-07
@@ -510,7 +517,8 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
             self.assertFalse(path.startswith(("/", "~")), "%s: %s" % (task["id"], path))
             self.assertNotIn("/home/", path, task["id"])
             self.assertTrue(
-                path.endswith("/skills/%s/SKILL.md" % skill), "%s: %s" % (task["id"], path)
+                path.endswith("/skills/%s/SKILL.md" % skill),
+                "%s: %s" % (task["id"], path),
             )
 
     def test_skill_paths_resolve_in_the_marketplace_repository(self):
@@ -542,22 +550,36 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
 
         by_id = {t["id"]: t for t in self.plan["tasks"]}
         cmds = [c["cmd"] for c in by_id["T20"]["verification"]]
-        self.assertFalse([c for c in cmds if "grep -q GEMINI_STEP_IMAGE_MODEL Backend/config.py" in c])
+        self.assertFalse(
+            [
+                c
+                for c in cmds
+                if "grep -q GEMINI_STEP_IMAGE_MODEL Backend/config.py" in c
+            ]
+        )
         prefix = "cd Backend && env -u GEMINI_STEP_IMAGE_MODEL uv run python -c "
         check = [c for c in cmds if c.startswith(prefix)]
         self.assertEqual(len(check), 1, cmds)
-        (snippet,) = shlex.split(check[0][len(prefix):])
+        (snippet,) = shlex.split(check[0][len(prefix) :])
 
         def run_with_default(default):
             with tempfile.TemporaryDirectory() as tmp:
                 Path(tmp, "config.py").write_text(
                     "import os\n"
-                    'STEP_IMAGE_MODEL = os.getenv("GEMINI_STEP_IMAGE_MODEL") or %r\n' % default,
+                    'STEP_IMAGE_MODEL = os.getenv("GEMINI_STEP_IMAGE_MODEL") or %r\n'
+                    % default,
                     encoding="utf-8",
                 )
-                env = {k: v for k, v in os.environ.items() if k != "GEMINI_STEP_IMAGE_MODEL"}
+                env = {
+                    k: v
+                    for k, v in os.environ.items()
+                    if k != "GEMINI_STEP_IMAGE_MODEL"
+                }
                 return subprocess.run(
-                    [sys.executable, "-c", snippet], cwd=tmp, env=env, capture_output=True
+                    [sys.executable, "-c", snippet],
+                    cwd=tmp,
+                    env=env,
+                    capture_output=True,
                 ).returncode
 
         self.assertEqual(run_with_default("gemini-3.1-flash-lite-image"), 0)
@@ -568,8 +590,14 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
         # One-recipe and no-recipe tests pass for a hub that also lists
         # recipes carrying some other tag. The own_tag test closes that.
         by_id = {t["id"]: t for t in self.plan["tasks"]}
-        cmds = [c["cmd"] for c in by_id["T7"]["verification"] if c["kind"] == "artifact"]
-        for selector in ("tag_hub and one_recipe", "tag_hub and no_recipes", "tag_hub and own_tag"):
+        cmds = [
+            c["cmd"] for c in by_id["T7"]["verification"] if c["kind"] == "artifact"
+        ]
+        for selector in (
+            "tag_hub and one_recipe",
+            "tag_hub and no_recipes",
+            "tag_hub and own_tag",
+        ):
             self.assertIn('cd Backend && uv run pytest -q -k "%s"' % selector, cmds)
 
     def test_feedback_first_is_the_only_order_the_task_dag_enforces(self):
@@ -592,7 +620,13 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
         # because the code has evolved since the promotion.
         by_id = {t["id"]: t for t in self.plan["tasks"]}
         cmds = [c["cmd"] for c in by_id["T23"]["verification"]]
-        self.assertFalse([c for c in cmds if "refactor_hard_gate.py" in c and not c.startswith("MANUAL:")])
+        self.assertFalse(
+            [
+                c
+                for c in cmds
+                if "refactor_hard_gate.py" in c and not c.startswith("MANUAL:")
+            ]
+        )
         self.assertTrue([c for c in cmds if "merge-base --is-ancestor" in c])
         ancestry = [c for c in cmds if "merge-base --is-ancestor" in c][0]
         self.assertIn("git rev-parse --is-shallow-repository", ancestry)
@@ -614,8 +648,20 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
             set(self.plan["replan"]["dropped"]) | set(self.plan["replan"]["rolled"]),
             carried,
         )
-        self.assertLessEqual({"S3", "S15"}, carried)
-        for si in ("charter", "S1", "S6", "S7", "S9", "S10", "S18", "S19", "S20", "S21", "close"):
+        self.assertEqual({"S3", "S4", "S8", "S11", "S12", "S15", "S16"}, carried)
+        for si in (
+            "charter",
+            "S1",
+            "S6",
+            "S7",
+            "S9",
+            "S10",
+            "S18",
+            "S19",
+            "S20",
+            "S21",
+            "close",
+        ):
             self.assertNotIn(si, carried)
 
     def test_dropped_sis_leave_the_gate_and_must_leave_the_sprint(self):
@@ -626,8 +672,45 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
                 self.assertIn(key, hard_gate.DROPPABLE)
             self.assertLessEqual({"S3", "S15"}, hard_gate.DROPPABLE_SIS)
             self.assertIn("KAN-356", hard_gate.REQUIRED)
+            for si, kan, rcp in (
+                ("S5", "KAN-334", "RCP-135"),
+                ("S13", "KAN-400", "RCP-176"),
+                ("S14", "KAN-404", "RCP-177"),
+            ):
+                self.assertIn(kan, hard_gate.REQUIRED)
+                self.assertEqual(hard_gate.ACCEPTANCE[si], rcp)
+                self.assertNotIn(si, hard_gate.DROPPABLE_SIS)
         finally:
             hard_gate.reset_state()
+
+    def test_restored_tasks_prove_their_own_release_and_behavior(self):
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+        contracts = (
+            ("T5", "KAN-334", {"cookbook"}, {"publish-toggle-sync.test.ts"}),
+            (
+                "T13",
+                "KAN-400",
+                {"backend", "cookbook"},
+                {"webmcp.test.ts", "tests/test_webmcp_public_pages.py"},
+            ),
+            ("T14", "KAN-404", {"cookbook"}, {"agent-tools-limits.test.ts"}),
+        )
+        for task_id, key, repos, cases in contracts:
+            with self.subTest(task_id=task_id):
+                task = by_id[task_id]
+                self.assertFalse(task.get("carried_to"))
+                self.assertEqual(set(task["depends_on"]), {"T0", "T23"})
+                commands = {check["cmd"] for check in task["verification"]}
+                self.assertEqual(
+                    {cmd for cmd in commands if "build-pr" in cmd},
+                    {
+                        "python3 scripts/harness/sprint12_artifact.py build-pr "
+                        f"--repo {repo} --key {key} --released"
+                        for repo in repos
+                    },
+                )
+                for case in cases:
+                    self.assertTrue(any(cmd.endswith(f" {case}") for cmd in commands))
 
 
 if __name__ == "__main__":

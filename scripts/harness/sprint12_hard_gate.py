@@ -88,7 +88,7 @@ REQUIRED = {
     "KAN-290": "S4  — Recycle bin server-side soft delete and unpublished restore",
     "KAN-334": "S5  — SPA publish toggle server sync and legacy sourceSlug explanation",
     "KAN-426": "S6  — Flask malformed JSON body returns 400 instead of 500",
-    "KAN-389": "S7  — Recipe tags link to a hub page for any tag with >= 1 published recipe",
+    "KAN-389": "S7  — Recipe tags link to curated groups or exact-tag hubs with published recipes",
     "KAN-347": "S8  — Crawl-evidence instrument: verified Googlebot fetches by path prefix",
     "KAN-435": "S9  — Recipe JSON-LD image as 16x9, 4x3 and 1x1 crops (split from KAN-320)",
     "KAN-421": "S10 — Browse header page-number nav tap targets >= 24x24 px on phone",
@@ -1507,4 +1507,3 @@ def finish(report, args):
 
 if __name__ == "__main__":
     sys.exit(main())
-
