@@ -6,11 +6,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
-## [0.8.3-beta] - staging
+## [0.8.3-beta] - staging candidate, not deployed yet
 
-On staging as tag `staging-v0.8.3-beta`: the release candidate for v0.8.0. Backend pointer at
-`08494ce` (Backend `dev`), the head the v0.8.0 promotion will take. Replaces
-`staging-v0.8.2-beta`, whose Backend was 27 commits older.
+Prepared for staging as tag `staging-v0.8.3-beta`: the release candidate for v0.8.0. It is not
+on staging until that tag is pushed and its deploy is checked there by content; until then
+staging runs `staging-v0.8.2-beta`, whose Backend is 27 commits older. Backend pointer at
+`08494ce` (Backend `dev`), the head the v0.8.0 promotion will take.
 
 ### Fixed
 
