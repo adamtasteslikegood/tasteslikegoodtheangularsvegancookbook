@@ -265,17 +265,17 @@ Use the `/browse` skill from gstack for **all web browsing**. Never use `mcp__cl
 
 Available gstack skills:
 
-| Skill                  | Skill                    | Skill               | Skill                 |
-| ---------------------- | ------------------------ | ------------------- | --------------------- |
-| `/office-hours`        | `/plan-ceo-review`       | `/plan-eng-review`  | `/plan-design-review` |
-| `/design-consultation` | `/design-shotgun`        | `/design-html`      | `/review`             |
-| `/ship`                | `/land-and-deploy`       | `/canary`           | `/benchmark`          |
-| `/browse`              | `/connect-chrome`        | `/qa`               | `/qa-only`            |
-| `/design-review`       | `/setup-browser-cookies` | `/setup-deploy`     | `/setup-gbrain`       |
-| `/retro`               | `/investigate`           | `/document-release` | `/document-generate`  |
-| `/codex`               | `/cso`                   | `/autoplan`         | `/plan-devex-review`  |
-| `/devex-review`        | `/careful`               | `/freeze`           | `/guard`              |
-| `/unfreeze`            | `/gstack-upgrade`        | `/learn`            |                       |
+| Skill                  | Skill                    | Skill                | Skill                 |
+| ---------------------- | ------------------------ | -------------------- | --------------------- |
+| `/office-hours`        | `/plan-ceo-review`       | `/plan-eng-review`   | `/plan-design-review` |
+| `/design-consultation` | `/design-shotgun`        | `/design-html`       | `/review`             |
+| `/gstack-ship`         | `/land-and-deploy`       | `/canary`            | `/benchmark`          |
+| `/browse`              | `/connect-chrome`        | `/qa`                | `/qa-only`            |
+| `/design-review`       | `/setup-browser-cookies` | `/setup-deploy`      | `/setup-gbrain`       |
+| `/retro`               | `/document-release`      | `/document-generate` | `/codex`              |
+| `/autoplan`            | `/plan-devex-review`     | `/devex-review`      | `/careful`            |
+| `/freeze`              | `/guard`                 | `/unfreeze`          | `/gstack-upgrade`     |
+| `/learn`               | `/context-save`          | `/context-restore`   | `/health`             |
 
 ## Skill routing
 
@@ -286,8 +286,7 @@ The skill has specialized workflows that produce better results than ad-hoc answ
 Key routing rules:
 
 - Product ideas, "is this worth building", brainstorming → invoke office-hours
-- Bugs, errors, "why is this broken", 500 errors → invoke investigate
-- Ship, deploy, push, create PR → invoke ship
+- Ship, deploy, push, create PR → invoke gstack-ship
 - QA, test the site, find bugs → invoke qa
 - Code review, check my diff → invoke review
 - Update docs after shipping → invoke document-release
@@ -295,7 +294,8 @@ Key routing rules:
 - Design system, brand → invoke design-consultation
 - Visual audit, design polish → invoke design-review
 - Architecture review → invoke plan-eng-review
-- Save progress, checkpoint, resume → invoke checkpoint
+- Save progress, checkpoint → invoke context-save
+- Resume, restore saved context → invoke context-restore
 - Code quality, health check → invoke health
 
 ## Behavioral Guidelines

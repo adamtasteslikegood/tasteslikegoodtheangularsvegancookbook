@@ -15,7 +15,7 @@ cannot drift again. What remains here is the delta for non-Claude agents
 
 These sections describe Claude Code specifics and do not apply verbatim:
 
-- **gstack** — the `/browse`, `/ship`, `/review` … table in `CLAUDE.md` uses
+- **gstack** — the `/browse`, `/gstack-ship`, `/review` … table in `CLAUDE.md` uses
   Claude Code's unprefixed slash commands and `Skill` tool. Use the host-specific
   install and skill-loading instructions below instead.
 - **Startup (agent sessions)** — `.mcp.json` auto-spawn is Claude Code behaviour.
@@ -75,18 +75,27 @@ cd ~/.claude/skills/gstack && ./setup --host agy
 - **OpenCode:** Loads skills from `.opencode/skills/` and
   `~/.config/opencode/skills/`. Check `available_skills` in your system prompt
   and load the closest match with the `skill` tool.
+- **Capy (cloud threads):** the project Setup installs gstack on every machine
+  with upstream's Capy installer (checkout at `~/.local/share/gstack`), so do
+  not clone it again. Capy lists skills only from a repository's
+  `.agents/skills/` or `.claude/skills/`, Capy Drive, and plugins, so the gstack
+  skills are not in its skill list: load one by reading
+  `~/.claude/skills/<name>/SKILL.md` (Claude models) or
+  `~/.codex/skills/gstack-<name>/SKILL.md` (GPT models). Before a gstack
+  workflow, run `~/.local/share/gstack/bin/gstack-capy-install --for <skill>`
+  from the repository directory and source the `GSTACK_LAUNCH_FILE` it prints
+  (`docs/capy-install.md` in the checkout).
 
 ## Skill routing
 
 When the user's request matches an available skill, load it as your FIRST action
-(`view_file` on its `SKILL.md` in Antigravity, `read_file` in Gemini CLI, or the
-`skill` tool in OpenCode). Do NOT answer directly, do NOT use other tools first.
-The skill has specialized workflows that produce better results than an ad-hoc
-answer.
+(`view_file` on its `SKILL.md` in Antigravity, `read_file` in Gemini CLI, the
+`skill` tool in OpenCode, or a file read of its `SKILL.md` in Capy). Do NOT
+answer directly, do NOT use other tools first. The skill has specialized
+workflows that produce better results than an ad-hoc answer.
 
 - Product ideas, "is this worth building", brainstorming → `office-hours` (`/gstack-office-hours`)
-- Bugs, errors, "why is this broken", 500 errors → `investigate` (`/gstack-investigate`)
-- Ship, deploy, push, create PR → `ship` (`/gstack-ship`)
+- Ship, deploy, push, create PR → `gstack-ship` (`/gstack-ship`)
 - QA, test the site, find bugs → `qa` (`/gstack-qa`)
 - Code review, check my diff → `review` (`/gstack-review`)
 - Update docs after shipping → `document-release` (`/gstack-document-release`)
