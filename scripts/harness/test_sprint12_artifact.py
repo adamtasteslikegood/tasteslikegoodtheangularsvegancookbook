@@ -506,7 +506,11 @@ class StepImageDefaultTests(unittest.TestCase):
     def test_default_comes_from_the_backend_release_pin(self):
         value = "gemini-3.1-flash-lite-image"
         source = 'STEP_IMAGE_MODEL = os.getenv("GEMINI_STEP_IMAGE_MODEL") or %r\n'
-        for fallback, expected in ((value, 0), ("gemini-2.5-flash-image", 1)):
+        for fallback, expected in (
+            (value, 0),
+            (f"{value}-preview", 1),
+            ("gemini-2.5-flash-image", 1),
+        ):
             with self.subTest(fallback=fallback):
                 runner = FakeRunner([], files={f"{PROD}:config.py": source % fallback})
                 self.assertEqual(

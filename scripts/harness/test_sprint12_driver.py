@@ -547,50 +547,26 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
                 head, r'(?m)^name:\s*"?%s"?\s*$' % task["skill"], task["id"]
             )
 
-    def test_s18_checks_the_backend_default_by_value(self):
-        # A mention of GEMINI_STEP_IMAGE_MODEL in config.py proves nothing
-        # about its default. The check evaluates config.STEP_IMAGE_MODEL with
-        # the variable unset; run here against stand-in config modules, it
-        # passes for the chosen model and fails for any other default.
-        import shlex
-
+    def test_s18_checks_model_config_only_at_the_release(self):
         by_id = {t["id"]: t for t in self.plan["tasks"]}
-        cmds = [c["cmd"] for c in by_id["T20"]["verification"]]
-        self.assertFalse(
-            [
-                c
-                for c in cmds
-                if "grep -q GEMINI_STEP_IMAGE_MODEL Backend/config.py" in c
-            ]
+        artifacts = {
+            check["cmd"]
+            for check in by_id["T20"]["verification"]
+            if check["kind"] == "artifact"
+        }
+        self.assertEqual(
+            artifacts,
+            {
+                "python3 scripts/harness/sprint12_artifact.py build-pr "
+                "--repo backend --key KAN-472 --released",
+                "python3 scripts/harness/sprint12_artifact.py step-image-default "
+                "--value gemini-3.1-flash-lite-image",
+                "python3 scripts/harness/sprint12_artifact.py release-config "
+                "--path cloudbuild.yaml --name GEMINI_STEP_IMAGE_MODEL "
+                "--value gemini-3.1-flash-lite-image --on-lines-with GEMINI_IMAGE_MODEL=",
+                "cd Backend && uv run pytest -q -k step_image",
+            },
         )
-        prefix = "cd Backend && env -u GEMINI_STEP_IMAGE_MODEL uv run python -c "
-        check = [c for c in cmds if c.startswith(prefix)]
-        self.assertEqual(len(check), 1, cmds)
-        (snippet,) = shlex.split(check[0][len(prefix) :])
-
-        def run_with_default(default):
-            with tempfile.TemporaryDirectory() as tmp:
-                Path(tmp, "config.py").write_text(
-                    "import os\n"
-                    'STEP_IMAGE_MODEL = os.getenv("GEMINI_STEP_IMAGE_MODEL") or %r\n'
-                    % default,
-                    encoding="utf-8",
-                )
-                env = {
-                    k: v
-                    for k, v in os.environ.items()
-                    if k != "GEMINI_STEP_IMAGE_MODEL"
-                }
-                return subprocess.run(
-                    [sys.executable, "-c", snippet],
-                    cwd=tmp,
-                    env=env,
-                    capture_output=True,
-                ).returncode
-
-        self.assertEqual(run_with_default("gemini-3.1-flash-lite-image"), 0)
-        self.assertNotEqual(run_with_default("gemini-3.1-flash-lite-image-preview"), 0)
-        self.assertNotEqual(run_with_default("gemini-2.5-flash-image"), 0)
 
     def test_s7_proves_a_hub_lists_only_its_own_tag(self):
         # One-recipe and no-recipe tests pass for a hub that also lists

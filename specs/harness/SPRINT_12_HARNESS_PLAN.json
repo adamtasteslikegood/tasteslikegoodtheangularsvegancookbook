@@ -776,16 +776,6 @@
           "kind": "artifact"
         },
         {
-          "cmd": "cd Backend && env -u GEMINI_STEP_IMAGE_MODEL uv run python -c 'import config; assert config.STEP_IMAGE_MODEL == \"gemini-3.1-flash-lite-image\", config.STEP_IMAGE_MODEL'",
-          "expect_exit": 0,
-          "kind": "artifact"
-        },
-        {
-          "cmd": "test \"$(grep -c GEMINI_STEP_IMAGE_MODEL= cloudbuild.yaml)\" -eq \"$(grep -c GEMINI_IMAGE_MODEL= cloudbuild.yaml)\" && test \"$(grep -o 'GEMINI_STEP_IMAGE_MODEL=[^,]*' cloudbuild.yaml | sort -u)\" = GEMINI_STEP_IMAGE_MODEL=gemini-3.1-flash-lite-image",
-          "expect_exit": 0,
-          "kind": "artifact"
-        },
-        {
           "cmd": "python3 scripts/harness/sprint12_artifact.py step-image-default --value gemini-3.1-flash-lite-image",
           "expect_exit": 0,
           "kind": "artifact"
