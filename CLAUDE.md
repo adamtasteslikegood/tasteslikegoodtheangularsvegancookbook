@@ -261,7 +261,7 @@ An `@path` entry is loaded into every session, so only the release runbook is im
 
 Use the `/browse` skill from gstack for **all web browsing**. Never use `mcp__claude-in-chrome__*` tools directly.
 
-**Team setup:** gstack is not vendored into this repo (the `skills` and `.gstack/` `.gitignore` entries keep agent skills out of git). To get the skills below, run `./scripts/install-gstack.sh` once — it clones gstack into `~/.claude/skills/gstack` and registers the skills. Re-running it updates an existing install. Requires [bun](https://bun.sh) and `git`.
+**Team setup:** gstack is not vendored into this repo (the `skills` and `.gstack/` `.gitignore` entries keep agent skills out of git). To get the skills below, run `./scripts/install-gstack.sh --pack full` once — it clones gstack into `~/.claude/skills/gstack` and registers the skills. Since gstack v1.106.4.0 a bare setup links only the Core-10 skills; `--pack full` links every skill in the table. Re-running it updates an existing install. Requires [bun](https://bun.sh) and `git`.
 
 Available gstack skills:
 

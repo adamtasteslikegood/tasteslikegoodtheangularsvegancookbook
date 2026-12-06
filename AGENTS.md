@@ -44,6 +44,11 @@ cd ~/.claude/skills/gstack && ./setup --host agy
 ./setup --status
 ```
 
+A bare setup links only gstack's Core-10 skills since v1.106.4.0. Add
+`--pack full` to either command to link the rest, which the routing below needs
+for `document-release`, `retro`, `design-consultation`, `design-review`,
+`context-save`, `context-restore` and `health`.
+
 ## Skill loading by harness
 
 - **Antigravity (`agy`):** `./scripts/install-gstack.sh --host agy` runs
@@ -81,7 +86,8 @@ cd ~/.claude/skills/gstack && ./setup --host agy
   `.agents/skills/` or `.claude/skills/`, Capy Drive, and plugins, so the gstack
   skills are not in its skill list: load one by reading
   `~/.claude/skills/<name>/SKILL.md` (Claude models) or
-  `~/.codex/skills/gstack-<name>/SKILL.md` (GPT models). Before a gstack
+  `~/.codex/skills/gstack-<name>/SKILL.md` (GPT models; `gstack-ship` keeps its
+  single prefix there, `~/.codex/skills/gstack-ship/`). Before a gstack
   workflow, run `~/.local/share/gstack/bin/gstack-capy-install --for <skill>`
   from the repository directory and source the `GSTACK_LAUNCH_FILE` it prints
   (`docs/capy-install.md` in the checkout).
