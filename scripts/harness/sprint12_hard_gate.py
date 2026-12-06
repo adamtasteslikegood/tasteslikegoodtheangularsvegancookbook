@@ -5,6 +5,14 @@ Sprint 12 successor of ``sprint11_hard_gate.py``: the same 4 rules with Sprint 1
 constants, plus ``--bootstrap-charter`` for the Day-1 cutover once Sprint 11
 (id 121) closes.
 
+Re-plan of 2026-12-06 (Adam; ``specs/SPRINT_12_PLAN.md`` Section 9): the SIs
+that were dropped (S3, S15) or rolled out of the sprint are listed in
+``dropped_sis`` in ``specs/harness/sprint12_rcp_map.json``. The static tables
+below keep every SI, so the gate still knows which rows a dropped SI owns: it
+stops gating them and fails while any of them is still in the sprint or on the
+board. ``scripts/harness/sprint12_artifact.py`` is the build-PR check the plan
+uses beside this gate.
+
 ``--charter`` is the Day-1 form (Retro R-1). It runs rules 1, 2, and 4 and
 requires the sprint to be ``active``; it skips rule 3, because on day 1 items
 are legitimately in To Do. ``--charter`` proves the board is honest at charter
@@ -80,7 +88,7 @@ REQUIRED = {
     "KAN-290": "S4  — Recycle bin server-side soft delete and unpublished restore",
     "KAN-334": "S5  — SPA publish toggle server sync and legacy sourceSlug explanation",
     "KAN-426": "S6  — Flask malformed JSON body returns 400 instead of 500",
-    "KAN-389": "S7  — Recipe tags become links (hub >= 3 recipes, filtered browse < 3)",
+    "KAN-389": "S7  — Recipe tags link to a hub page for any tag with >= 1 published recipe",
     "KAN-347": "S8  — Crawl-evidence instrument: verified Googlebot fetches by path prefix",
     "KAN-435": "S9  — Recipe JSON-LD image as 16x9, 4x3 and 1x1 crops (split from KAN-320)",
     "KAN-421": "S10 — Browse header page-number nav tap targets >= 24x24 px on phone",
@@ -125,6 +133,10 @@ SI_EXECUTION = {
 }
 
 # Sprint items -> the RCP acceptance Story the BOARD renders for them.
+# SI_ACCEPTANCE (below) is this table after sprint12_rcp_map.json is applied.
+# Re-plan of 2026-12-06: S3 and S15 (dropped) and the rolled SIs stay listed
+# here and leave the gate through the map's ``dropped_sis``, which also makes
+# the gate fail while their rows are still in Sprint 12.
 # Eight SIs reuse the RCP rows carried into Sprint 12 (retitled to
 # "S12 acceptance: ..." at Day-1 charter); the remaining nine charter SIs had
 # deterministic placeholder keys replaced by sprint12_rcp_map.json when
@@ -166,7 +178,7 @@ SI_SUMMARIES = {
     "S4": "Recycle bin survives reloads, logouts and devices; failed deletes show; restore never re-publishes ({kan})",
     "S5": "Publish toggle shows the server's state, and legacy manual rows get the right explanation ({kan})",
     "S6": "Malformed JSON bodies on recipe write routes return 400 instead of 500 ({kan})",
-    "S7": "Every recipe tag is a link, to a hub or to a filtered browse view ({kan})",
+    "S7": "Every recipe tag links to a hub page that lists the published recipes carrying it ({kan})",
     "S8": "Crawl-evidence instrument: verified Googlebot fetches by path prefix, weekly ({kan})",
     "S9": "Recipe JSON-LD emits 16x9, 4x3 and 1x1 image crops >= 50K px ({kan})",
     "S10": "Browse header page-number nav tap targets are >= 24x24 px on phone ({kan})",
@@ -323,11 +335,11 @@ def apply_rcp_map(map_path=_DEFAULT_MAP_PATH):
         if si in SI_EXECUTION:
             DROPPABLE_SIS.add(si)
             for k in SI_EXECUTION.get(si, []):
-                desc = REQUIRED.pop(k, f"{si} — dropped via spillover swap")
+                desc = REQUIRED.pop(k, f"{si} — dropped from Sprint 12")
                 DROPPABLE[k] = desc
             acc_key = ACCEPTANCE.get(si)
             if acc_key:
-                DROPPABLE[acc_key] = f"{si} acceptance — dropped via spillover swap"
+                DROPPABLE[acc_key] = f"{si} acceptance — dropped from Sprint 12"
     _sync_derived_sets()
 
 
@@ -669,7 +681,7 @@ def bootstrap_charter(
                     DROPPABLE[k] = REQUIRED.pop(k)
             acc_key = ACCEPTANCE.get(si)
             if acc_key:
-                DROPPABLE[acc_key] = f"{si} acceptance — dropped via spillover swap"
+                DROPPABLE[acc_key] = f"{si} acceptance — dropped from Sprint 12"
     _sync_derived_sets()
 
     # NOTE: BRAND_AUTHOR_SUFFIX is baked into SI_SUMMARIES["S3"] at module
@@ -1362,7 +1374,7 @@ def main(argv=None):
                         )
                         report["acceptance"][si] = "STRANDED — %s" % "/".join(stranded)
                         report["violations"].append(
-                            "%s is dropped via spillover swap, but row(s) %s "
+                            "%s is dropped from Sprint 12 (dropped_sis), but row(s) %s "
                             "remain in Sprint 12 or on board %d — remove the "
                             "dropped SI as a unit"
                             % (si, "/".join(stranded), RCP_SCRUM_BOARD)
@@ -1456,7 +1468,7 @@ def finish(report, args):
             )
         for d in report.get("dropped", []):
             print(
-                "%-9s %-14s dropped from sprint (D6 timebox) — exempt" % (d, "-")
+                "%-9s %-14s dropped from sprint (dropped_sis) — exempt" % (d, "-")
             )
         if report["violations"]:
             print(

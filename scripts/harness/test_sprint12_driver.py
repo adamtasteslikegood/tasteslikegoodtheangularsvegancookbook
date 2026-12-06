@@ -21,6 +21,7 @@ REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO / ".claude" / "skills" / "harness-qa-loop"))
 import plan_qa  # noqa: E402
+import sprint12_artifact as artifact  # noqa: E402
 import sprint10_driver as base_driver  # noqa: E402
 import sprint12_driver as driver  # noqa: E402
 import sprint12_hard_gate as hard_gate  # noqa: E402
@@ -167,25 +168,27 @@ class FakeControllerTests(unittest.TestCase):
     def test_compile_plan_ignores_in_memory_scope_when_the_map_file_is_gone(self):
         # sprint12_rcp_map.json is the durable scope state. If an operator
         # wipes it, stale in-process SWAPS / DROPPABLE_SIS must not keep
-        # marking T16 carried or wiring KAN-306 into T18.
+        # marking T9 carried or wiring KAN-306 into T18. (S9 / T9 is the
+        # example because the 2026-12-06 re-plan keeps it; the plan itself
+        # now marks the rolled SIs, S16 among them, ``carried_to``.)
         missing = Path(self.tmp.name) / "gone.json"
         try:
-            hard_gate.DROPPABLE_SIS.add("S16")
+            hard_gate.DROPPABLE_SIS.add("S9")
             hard_gate.SWAPS.append(
                 {
                     "si": "CARRY-KAN-306",
                     "carried_in": "KAN-306",
                     "acceptance_rcp": "RCP-499",
-                    "deferred_si": "S16",
-                    "deferred_kan": "KAN-425",
+                    "deferred_si": "S9",
+                    "deferred_kan": "KAN-435",
                 }
             )
             compiled = driver.compile_plan(driver.PLAN, map_path=missing)
         finally:
             hard_gate.reset_state()
         by_id = {t["id"]: t for t in compiled["tasks"]}
-        self.assertFalse(by_id["T16"].get("carried_to"))
-        self.assertIn("T16", by_id["T18"]["depends_on"])
+        self.assertFalse(by_id["T9"].get("carried_to"))
+        self.assertIn("T9", by_id["T18"]["depends_on"])
         self.assertNotIn("KAN-306", by_id["T18"]["jira"])
 
     def test_day1_cutover_dry_run_flag_forwards_to_hard_gate(self):
@@ -355,9 +358,9 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
                     ".github/workflows/", rules["must_not_touch"], lane
                 )
 
-    def test_backend_tasks_target_the_backend_repo_in_gh_pr_list(self):
-        backend_repo = self.plan["repo_scope"]["backend_repo"]
-        # Tasks that are purely Backend SIs must query -R adamtasteslikegood/tasteslikegood.com
+    def test_backend_tasks_prove_their_build_in_the_backend_repo(self):
+        # Tasks that are purely Backend SIs must look for their build PR in
+        # the Backend repo, through sprint12_artifact.py.
         backend_only_tasks = (
             "T2",
             "T3",
@@ -369,6 +372,9 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
             "T12",
             "T14",
             "T16",
+            "T20",
+            "T21",
+            "T22",
         )
         by_id = {t["id"]: t for t in self.plan["tasks"]}
         for tid in backend_only_tasks:
@@ -376,11 +382,95 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
                 cmds = [
                     c["cmd"]
                     for c in by_id[tid]["verification"]
-                    if c["cmd"].startswith("gh pr list")
+                    if "sprint12_artifact.py build-pr" in c["cmd"]
                 ]
-                self.assertTrue(cmds, f"{tid} has no gh pr list check")
+                self.assertTrue(cmds, f"{tid} has no build-pr check")
                 for cmd in cmds:
-                    self.assertIn(f"-R {backend_repo}", cmd)
+                    self.assertIn("--repo backend", cmd)
+        self.assertEqual(
+            artifact.REPOS,
+            {
+                "backend": self.plan["repo_scope"]["backend_repo"],
+                "cookbook": self.plan["repo_scope"]["frontend_repo"],
+            },
+        )
+
+    # --- re-plan of 2026-12-06 -------------------------------------------
+
+    def _machine_checks(self):
+        for t in self.plan["tasks"]:
+            for c in t["verification"]:
+                if c["kind"] != "manual-evidence":
+                    yield t, c
+
+    def test_no_check_is_a_fuzzy_pr_search(self):
+        # `gh pr list --search KAN-n ... length >= 1` passed on 2026-12-06 for
+        # 13 tasks with no build work: GitHub search matches bodies and
+        # near-miss keys. A build PR is proven by sprint12_artifact.py only.
+        for t, c in self._machine_checks():
+            with self.subTest(tid=t["id"], cmd=c["cmd"]):
+                self.assertNotIn("gh pr list", c["cmd"])
+                self.assertNotIn("--search", c["cmd"])
+
+    def test_every_board_check_requires_done(self):
+        # Without --require-done the gate passes any status but To Do, and
+        # creating a branch alone moves a row to In Progress.
+        for t, c in self._machine_checks():
+            if c["kind"] != "board":
+                continue
+            with self.subTest(tid=t["id"]):
+                self.assertTrue(
+                    "--require-done" in c["cmd"]
+                    or "--verify-process-lane" in c["cmd"],
+                    c["cmd"],
+                )
+
+    def test_a_task_whose_done_when_says_production_checks_the_release(self):
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+        for tid in ("T1", "T2", "T7", "T9", "T19", "T20", "T21", "T22"):
+            with self.subTest(tid=tid):
+                cmds = [c["cmd"] for c in by_id[tid]["verification"]]
+                self.assertTrue(
+                    any("build-pr" in c and "--released" in c for c in cmds), cmds
+                )
+
+    def test_refactor_task_no_longer_runs_the_structural_gate(self):
+        # Adam, 2026-12-06: the refactor is done and the check is removed,
+        # because the code has evolved since the promotion.
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+        cmds = [c["cmd"] for c in by_id["T23"]["verification"]]
+        self.assertFalse([c for c in cmds if "refactor_hard_gate.py" in c and not c.startswith("MANUAL:")])
+        self.assertTrue([c for c in cmds if "merge-base --is-ancestor" in c])
+        board = [c for c in cmds if "--require-done" in c]
+        self.assertEqual(len(board), 1)
+        for key in ("KAN-479", "KAN-466", "KAN-467"):
+            self.assertIn(key, board[0])
+
+    def test_carried_tasks_are_exactly_the_dropped_sis_in_the_map(self):
+        # The plan (driver) and the map (gate) must agree on what left the
+        # sprint: a task carried only in the plan would still be gated, and an
+        # SI dropped only in the map would still be startable by its text.
+        scope = json.loads(hard_gate.RCP_MAP_PATH.read_text(encoding="utf-8"))
+        carried = {t["si"] for t in self.plan["tasks"] if t.get("carried_to")}
+        self.assertEqual(carried, set(scope.get("dropped_sis") or []))
+        self.assertEqual(
+            set(self.plan["replan"]["dropped"]) | set(self.plan["replan"]["rolled"]),
+            carried,
+        )
+        self.assertLessEqual({"S3", "S15"}, carried)
+        for si in ("charter", "S1", "S6", "S7", "S9", "S10", "S18", "S19", "S20", "S21", "close"):
+            self.assertNotIn(si, carried)
+
+    def test_dropped_sis_leave_the_gate_and_must_leave_the_sprint(self):
+        hard_gate.apply_rcp_map(hard_gate.RCP_MAP_PATH)
+        try:
+            for key in ("KAN-434", "KAN-277"):
+                self.assertNotIn(key, hard_gate.REQUIRED)
+                self.assertIn(key, hard_gate.DROPPABLE)
+            self.assertLessEqual({"S3", "S15"}, hard_gate.DROPPABLE_SIS)
+            self.assertIn("KAN-356", hard_gate.REQUIRED)
+        finally:
+            hard_gate.reset_state()
 
 
 if __name__ == "__main__":

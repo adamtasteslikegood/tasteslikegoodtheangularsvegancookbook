@@ -457,7 +457,7 @@ class Sprint12HardGateTests(unittest.TestCase):
                         rendered=stranded_rendered,
                     )
                 self.assertEqual(rc, 1, output)
-                self.assertIn("S16 is dropped via spillover swap", output)
+                self.assertIn("S16 is dropped from Sprint 12 (dropped_sis)", output)
                 self.assertIn("KAN-425/RCP-916", output)
 
                 # 2. Charter gate passes once both KAN-425 and RCP-916 are removed from Sprint 12 / board 168.
