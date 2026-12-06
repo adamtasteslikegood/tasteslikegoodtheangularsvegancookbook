@@ -243,7 +243,7 @@ export class PersistenceService {
         is_public,
         slug,
         is_canonical,
-        origin,
+        origin: 'origin' in row ? (row.origin ?? undefined) : origin,
         sourceSlug,
         sourceRecipeId,
         ...('first_published_at' in row ? { first_published_at } : {}),

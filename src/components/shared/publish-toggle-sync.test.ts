@@ -179,7 +179,7 @@ describe('publish toggle synchronization', () => {
       'fetch',
       vi.fn().mockResolvedValue(
         row(serverData, {
-          origin: null,
+          origin: undefined,
           source_slug: 'different-column-slug',
         })
       )
@@ -194,6 +194,20 @@ describe('publish toggle synchronization', () => {
     };
     expect(host.recipe()).toMatchObject(expected);
     expect(saveRecipe).toHaveBeenCalledWith(expect.objectContaining(expected));
+  });
+
+  it('does not let stale blob origin override an explicit null server origin', async () => {
+    const initial = recipe();
+    const { host, saveRecipeDetailed } = setup(initial);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => row(initial, { origin: null }))
+    );
+    await host.refreshPublication();
+    expect(host.recipe()?.origin).toBeUndefined();
+    expect(host.publishToggleKind(host.recipe()!)).toBe('manual');
+    await host.requestPublishToggle(host.recipe()!);
+    expect(saveRecipeDetailed).not.toHaveBeenCalled();
   });
 
   it('preserves real source provenance when the server clears the owned slug', async () => {
