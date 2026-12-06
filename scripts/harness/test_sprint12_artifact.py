@@ -60,6 +60,8 @@ class TitleTests(unittest.TestCase):
         self.assertTrue(artifact.names_key("fix: y [KAN-356] [KAN-421]", "KAN-421"))
         self.assertTrue(artifact.names_key("feat: y [KAN-479, KAN-423]", "KAN-423"))
         self.assertFalse(artifact.names_key("fix: y [KAN-4211]", "KAN-421"))
+        self.assertFalse(artifact.names_key("fix: y [KAN-421abc]", "KAN-421"))
+        self.assertFalse(artifact.names_key("fix: y [KAN-421-extra]", "KAN-421"))
         self.assertFalse(artifact.names_key("fix: y [XKAN-421]", "KAN-421"))
         self.assertFalse(artifact.names_key("fix: y [KAN-42]", "KAN-421"))
         self.assertFalse(artifact.names_key(None, "KAN-421"))
