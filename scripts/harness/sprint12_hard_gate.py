@@ -1097,7 +1097,7 @@ def check_spillover(
         "previous_sprint_id": PREV_SPRINT_ID,
         "dry_run": bool(dry_run),
         "spillover_count": len(open_items),
-        "max_spillover": effective_cap,
+        "max_spillover": len(candidates),
         "open_items": open_items,
         "group_d_swaps": swaps,
         "dropped_sis": dropped_sis,
@@ -1137,8 +1137,8 @@ def check_spillover(
             )
             print_dx_error(
                 f"{len(open_items)} spillover KAN items exceed the {len(candidates)} configured swap slots ({', '.join(overflow_items)}).",
-                "Sprint 11 has more unfinished KAN items than Priority Group D swap slots.",
-                f"Run with --max-spillover {len(open_items)} --override-spillover-reason \"<reason>\" or close remaining Sprint 11 tickets first.",
+                "Recorded rolls do not free another swap slot; Sprint 11 has more unfinished KAN items than the remaining eligible slots.",
+                "Close enough Sprint 11 tickets or obtain a charter re-plan before applying swaps.",
             )
     if overload and apply_swaps and not dry_run:
         print_dx_error(

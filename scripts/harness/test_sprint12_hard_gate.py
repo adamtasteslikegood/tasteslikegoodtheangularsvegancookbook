@@ -1076,6 +1076,22 @@ class Sprint12HardGateTests(unittest.TestCase):
                 cleared = run(map_file, [])
                 self.assertEqual(cleared["dropped_sis"], ["S3", "S15", "S16"])
                 self.assertEqual(cleared["swaps"], [])
+
+                jira = Mock()
+                jira.sprint_issues.return_value = [open_item(n) for n in (301, 302, 303)]
+                out = io.StringIO()
+                before = map_file.read_text(encoding="utf-8")
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(
+                    io.StringIO()
+                ):
+                    rc = hard_gate.check_spillover(
+                        jira, as_json=True, apply_swaps=True, map_path=map_file
+                    )
+                self.assertEqual(rc, 1)
+                summary = _json.loads(out.getvalue())
+                self.assertEqual(summary["max_spillover"], 2)
+                self.assertEqual(summary["overflow_items"], ["KAN-303"])
+                self.assertEqual(map_file.read_text(encoding="utf-8"), before)
         finally:
             hard_gate.reset_state()
 
