@@ -1064,6 +1064,18 @@ class Sprint12HardGateTests(unittest.TestCase):
                 cleared = run(map_file, [])
                 self.assertEqual(cleared["dropped_sis"], ["S3", "S15"])
                 self.assertEqual(cleared["swaps"], [])
+
+                map_file.write_text(
+                    _json.dumps({"dropped_sis": ["S3", "S15", "S16"]}),
+                    encoding="utf-8",
+                )
+                swapped = run(map_file, [open_item(301)])
+                self.assertEqual(
+                    [s["deferred_si"] for s in swapped["swaps"]], ["S14"]
+                )
+                cleared = run(map_file, [])
+                self.assertEqual(cleared["dropped_sis"], ["S3", "S15", "S16"])
+                self.assertEqual(cleared["swaps"], [])
         finally:
             hard_gate.reset_state()
 

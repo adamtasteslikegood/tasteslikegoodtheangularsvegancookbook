@@ -1012,8 +1012,25 @@ def check_spillover(
         )
         return 2
 
+    existing = {}
+    if map_path and Path(map_path).exists():
+        try:
+            existing = json.loads(Path(map_path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            existing = {}
+    prior_swapped = {
+        s.get("deferred_si")
+        for s in existing.get("swaps") or existing.get("group_d_swaps") or []
+    }
+    decided = [
+        si for si in existing.get("dropped_sis") or [] if si not in prior_swapped
+    ]
     effective_cap = min(max_spillover, len(GROUP_D_SWAP_CANDIDATES))
-    candidates = GROUP_D_SWAP_CANDIDATES[:effective_cap]
+    candidates = [
+        (si, kan)
+        for si, kan in GROUP_D_SWAP_CANDIDATES[:effective_cap]
+        if si not in decided
+    ]
 
     issues = jira.sprint_issues(PREV_SPRINT_ID)
     rcp_stories = []
@@ -1066,25 +1083,8 @@ def check_spillover(
     dropped_sis = [s["deferred_si"] for s in swaps]
 
     if apply_swaps and not overload and not dry_run and map_path:
-        existing = {}
-        if Path(map_path).exists():
-            try:
-                existing = json.loads(Path(map_path).read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                existing = {}
-        # Only the swap-derived entries are recomputed. An SI dropped by a
-        # recorded decision (the 2026-12-06 re-plan) is in ``dropped_sis``
-        # without a swap entry and must survive every spillover rerun.
-        prior_swapped = {
-            s.get("deferred_si")
-            for s in existing.get("swaps") or existing.get("group_d_swaps") or []
-        }
-        decided = [
-            si for si in existing.get("dropped_sis") or [] if si not in prior_swapped
-        ]
-        existing["dropped_sis"] = decided + [
-            si for si in dropped_sis if si not in decided
-        ]
+        existing["dropped_sis"] = decided + dropped_sis
+        existing.pop("group_d_swaps", None)
         existing["swaps"] = swaps
         if override_reason:
             existing["override_spillover_reason"] = override_reason.strip()
