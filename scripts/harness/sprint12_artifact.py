@@ -36,6 +36,8 @@ in it equals ``--value`` and there is at least one. ``--on-lines-with TEXT``
 adds: every uncommented line that contains TEXT sets the name too. It proves
 what the release deploys with, such as a switch that must ship off, where a
 grep of the working tree would prove only what ``dev`` says.
+``--step-id`` and ``--flag`` restrict the check to one Cloud Build step's
+block-style ``args`` and one named argument flag.
 
 ``step-image-default`` checks the step-image model fallback in ``config.py``
 at the Backend commit pinned by the release tag, without importing that file.
@@ -289,6 +291,51 @@ _YAML_QUOTED_OR_COMMENT = re.compile(
 )
 
 
+def uncomment(line):
+    for match in _YAML_QUOTED_OR_COMMENT.finditer(line):
+        if match.group("comment") is not None:
+            return line[: match.start()]
+    return line
+
+
+def step_flag(text, step_id, flag):
+    steps = []
+    in_steps = False
+    for raw in text.splitlines():
+        line = uncomment(raw).rstrip()
+        if not line:
+            continue
+        if not line.startswith(" "):
+            in_steps = line == "steps:"
+        elif in_steps and line.startswith("  - "):
+            steps.append([])
+        elif in_steps and steps:
+            steps[-1].append(line)
+
+    matches = [
+        step
+        for step in steps
+        if any(
+            line.startswith("    id: ")
+            and line.removeprefix("    id: ").strip("'\"") == step_id
+            for line in step
+        )
+    ]
+    if len(matches) != 1:
+        return ""
+    args = []
+    in_args = False
+    for line in matches[0]:
+        if re.match(r"^    \S", line):
+            in_args = line == "    args:"
+        elif in_args and line.startswith("      - "):
+            args.append(line.removeprefix("      - ").strip("'\""))
+    values = [
+        arg.removeprefix(f"--{flag}=") for arg in args if arg.startswith(f"--{flag}=")
+    ]
+    return values[0] if len(values) == 1 else ""
+
+
 def setting_problems(text, name, value, on_lines_with=None):
     """Why ``text`` does not set ``name`` to ``value`` everywhere it should."""
     # A comma ends the value only where it starts the next NAME= assignment:
@@ -299,10 +346,7 @@ def setting_problems(text, name, value, on_lines_with=None):
     )
     problems, seen, anchored = [], 0, 0
     for number, line in enumerate(text.splitlines(), 1):
-        for match in _YAML_QUOTED_OR_COMMENT.finditer(line):
-            if match.group("comment") is not None:
-                line = line[: match.start()]
-                break
+        line = uncomment(line)
         values = token.findall(line)
         for found in values:
             seen += 1
@@ -324,7 +368,15 @@ def setting_problems(text, name, value, on_lines_with=None):
 
 
 def release_config(
-    path, name, value, on_lines_with=None, runner=run, root=REPO_ROOT, out=print
+    path,
+    name,
+    value,
+    on_lines_with=None,
+    runner=run,
+    root=REPO_ROOT,
+    out=print,
+    step_id=None,
+    flag=None,
 ):
     _, commit, tag = production_ref("cookbook", runner, root)
     text = _need(
@@ -333,6 +385,9 @@ def release_config(
         runner,
         "release %s has no %s" % (tag, path),
     )
+    if step_id:
+        text = step_flag(text, step_id, flag)
+        path = f"{path} step {step_id!r} --{flag}"
     problems = setting_problems(text, name, value, on_lines_with)
     if problems:
         out(
@@ -404,6 +459,8 @@ def main(argv=None):
         default=None,
         help="every uncommented line containing this text must set the name too",
     )
+    c.add_argument("--step-id", help="Cloud Build step id (requires --flag)")
+    c.add_argument("--flag", choices=("set-env-vars", "set-secrets"))
     step = sub.add_parser(
         "step-image-default",
         help="verify the Backend step-image fallback at the release pin",
@@ -416,9 +473,18 @@ def main(argv=None):
     if args.cmd == "release-config" and not _SETTING.match(args.name):
         print("CONFIG ERROR: %r is not a setting name" % args.name, file=sys.stderr)
         return 2
+    if args.cmd == "release-config" and bool(args.step_id) != bool(args.flag):
+        p.error("--step-id and --flag must be supplied together")
     try:
         if args.cmd == "release-config":
-            return release_config(args.path, args.name, args.value, args.on_lines_with)
+            return release_config(
+                args.path,
+                args.name,
+                args.value,
+                args.on_lines_with,
+                step_id=args.step_id,
+                flag=args.flag,
+            )
         if args.cmd == "step-image-default":
             return step_image_default(args.value)
         return build_pr(args.repo, args.key, released=args.released)

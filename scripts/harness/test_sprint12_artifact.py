@@ -426,6 +426,68 @@ class ReleaseConfigTests(unittest.TestCase):
             ),
         )
 
+    def test_release_setting_must_be_on_the_named_step_and_flag(self):
+        template = """\
+substitutions:
+  _EXAMPLE: BRAND_AUTHOR_USER_IDS=0
+steps:
+  - name: gcloud
+    id: Worker
+    args:
+      - --set-env-vars=BRAND_AUTHOR_USER_IDS=0
+      - --set-secrets=FEEDBACK_MODERATOR_EMAILS=FEEDBACK_MODERATOR_EMAILS:latest
+  - name: gcloud
+    id: 'Deploy Flask Backend'
+    args:
+      - run
+      - deploy
+      - $_FLASK_SERVICE
+      - --set-env-vars={env}
+      - --set-secrets={secrets}
+"""
+        for env, secrets, expect in (
+            ("OTHER=1", "OTHER=example:latest", (1, 1)),
+            ("BRAND_AUTHOR_USER_IDS=0", "OTHER=example:latest", (0, 1)),
+            (
+                "BRAND_AUTHOR_USER_IDS=0",
+                "FEEDBACK_MODERATOR_EMAILS=FEEDBACK_MODERATOR_EMAILS:latest",
+                (0, 0),
+            ),
+        ):
+            with self.subTest(env=env, secrets=secrets):
+                runner = FakeRunner(
+                    [],
+                    files={
+                        f"{TAGGED}:cloudbuild.yaml": template.format(
+                            env=env, secrets=secrets
+                        )
+                    },
+                )
+                for (name, value, flag), code in zip(
+                    (
+                        ("BRAND_AUTHOR_USER_IDS", "0", "set-env-vars"),
+                        (
+                            "FEEDBACK_MODERATOR_EMAILS",
+                            "FEEDBACK_MODERATOR_EMAILS:latest",
+                            "set-secrets",
+                        ),
+                    ),
+                    expect,
+                ):
+                    self.assertEqual(
+                        artifact.release_config(
+                            "cloudbuild.yaml",
+                            name,
+                            value,
+                            runner=runner,
+                            root=Path("/repo"),
+                            out=lambda _: None,
+                            step_id="Deploy Flask Backend",
+                            flag=flag,
+                        ),
+                        code,
+                    )
+
     def test_on_lines_with_requires_the_setting_on_every_such_line(self):
         ok = artifact.setting_problems(
             CLOUDBUILD,

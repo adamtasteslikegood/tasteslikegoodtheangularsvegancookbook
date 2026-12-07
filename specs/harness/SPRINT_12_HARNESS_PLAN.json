@@ -116,12 +116,12 @@
           "kind": "artifact"
         },
         {
-          "cmd": "python3 scripts/harness/sprint12_artifact.py release-config --path cloudbuild.yaml --name FEEDBACK_MODERATOR_EMAILS --value FEEDBACK_MODERATOR_EMAILS:latest",
+          "cmd": "python3 scripts/harness/sprint12_artifact.py release-config --path cloudbuild.yaml --name FEEDBACK_MODERATOR_EMAILS --value FEEDBACK_MODERATOR_EMAILS:latest --step-id 'Deploy Flask Backend' --flag set-secrets",
           "expect_exit": 0,
           "kind": "artifact"
         },
         {
-          "cmd": "python3 scripts/harness/sprint12_artifact.py release-config --path cloudbuild.yaml --name BRAND_AUTHOR_USER_IDS --value 0",
+          "cmd": "python3 scripts/harness/sprint12_artifact.py release-config --path cloudbuild.yaml --name BRAND_AUTHOR_USER_IDS --value 0 --step-id 'Deploy Flask Backend' --flag set-env-vars",
           "expect_exit": 0,
           "kind": "artifact"
         },

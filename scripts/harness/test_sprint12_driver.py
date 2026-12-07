@@ -471,13 +471,18 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
         def cmds(task_id):
             return [c["cmd"] for c in by_id[task_id]["verification"]]
 
-        for name, value in (
-            ("FEEDBACK_MODERATOR_EMAILS", "FEEDBACK_MODERATOR_EMAILS:latest"),
-            ("BRAND_AUTHOR_USER_IDS", "0"),
+        for name, value, flag in (
+            (
+                "FEEDBACK_MODERATOR_EMAILS",
+                "FEEDBACK_MODERATOR_EMAILS:latest",
+                "set-secrets",
+            ),
+            ("BRAND_AUTHOR_USER_IDS", "0", "set-env-vars"),
         ):
             self.assertIn(
                 "python3 scripts/harness/sprint12_artifact.py release-config "
-                "--path cloudbuild.yaml --name %s --value %s" % (name, value),
+                f"--path cloudbuild.yaml --name {name} --value {value} "
+                f"--step-id 'Deploy Flask Backend' --flag {flag}",
                 cmds("T1"),
             )
         self.assertIn(
