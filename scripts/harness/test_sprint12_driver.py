@@ -127,7 +127,8 @@ class FakeControllerTests(unittest.TestCase):
                 }
 
         with patch.object(hard_gate, "Jira", return_value=FakeJira()):
-            rc, out = self.run_driver("--check-spillover", "--json")
+            with patch.object(hard_gate, "RCP_MAP_PATH", None):
+                rc, out = self.run_driver("--check-spillover", "--json")
             self.assertEqual(rc, 0, out)
             payload = json.loads(out)
             self.assertEqual(payload["spillover_count"], 1)
