@@ -47,6 +47,8 @@ on staging until it is deployed there, by a `staging-v0.8.3-beta` tag push or a
   python-multipart 0.0.34 and pandas 3.1.1, with SQLAlchemy kept at 2.0 (2.0.57) for psycopg2;
   the uv build image 0.13.13; and CI changes that do not reach the image. The release pin is
   re-taken from Backend `main` when the promotion merges.
+- The candidate includes the lockfile-only update of the indirect development dependency
+  `minimatch` from 11.0.9 to 11.0.10 (cookbook #3919).
 
 ## [0.8.2-beta] - staging
 
