@@ -1013,11 +1013,22 @@ def check_spillover(
         return 2
 
     existing = {}
-    if map_path and Path(map_path).exists():
+    if map_path:
         try:
-            existing = json.loads(Path(map_path).read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            existing = {}
+            raw = Path(map_path).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            raw = "{}"
+        except (OSError, UnicodeError) as exc:
+            print(f"Cannot read Sprint 12 scope map {map_path}: {exc}", file=sys.stderr)
+            return 2
+        try:
+            existing = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            print(f"Invalid Sprint 12 scope map {map_path}: {exc}", file=sys.stderr)
+            return 2
+        if not isinstance(existing, dict):
+            print(f"Sprint 12 scope map {map_path} must be an object", file=sys.stderr)
+            return 2
     prior_swapped = {
         s.get("deferred_si")
         for s in existing.get("swaps") or existing.get("group_d_swaps") or []

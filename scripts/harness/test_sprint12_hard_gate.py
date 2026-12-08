@@ -1016,6 +1016,22 @@ class Sprint12HardGateTests(unittest.TestCase):
         finally:
             hard_gate.reset_state()
 
+    def test_check_spillover_refuses_to_overwrite_an_invalid_map(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            map_file = Path(tmp) / "sprint12_rcp_map.json"
+            for raw in (b'{"dropped_sis":', b"[]", b"\xff"):
+                with self.subTest(raw=raw):
+                    map_file.write_bytes(raw)
+                    jira = Mock()
+                    with contextlib.redirect_stderr(io.StringIO()) as stderr:
+                        rc = hard_gate.check_spillover(
+                            jira, apply_swaps=True, map_path=map_file
+                        )
+                    self.assertEqual(rc, 2)
+                    self.assertIn("scope map", stderr.getvalue())
+                    self.assertEqual(map_file.read_bytes(), raw)
+                    jira.sprint_issues.assert_not_called()
+
     def test_check_spillover_reruns_keep_the_replan_decisions_in_dropped_sis(self):
         # dropped_sis holds two kinds of entry: an SI deferred by a spillover
         # swap, and an SI dropped by a recorded decision (the 2026-12-06
