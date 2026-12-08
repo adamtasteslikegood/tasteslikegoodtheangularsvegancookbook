@@ -1019,7 +1019,15 @@ class Sprint12HardGateTests(unittest.TestCase):
     def test_check_spillover_refuses_to_overwrite_an_invalid_map(self):
         with tempfile.TemporaryDirectory() as tmp:
             map_file = Path(tmp) / "sprint12_rcp_map.json"
-            for raw in (b'{"dropped_sis":', b"[]", b"\xff"):
+            for raw in (
+                b'{"dropped_sis":',
+                b"[]",
+                b"\xff",
+                b'{"dropped_sis":"S3"}',
+                b'{"dropped_sis":[3]}',
+                b'{"swaps":"S16"}',
+                b'{"group_d_swaps":["S16"]}',
+            ):
                 with self.subTest(raw=raw):
                     map_file.write_bytes(raw)
                     jira = Mock()

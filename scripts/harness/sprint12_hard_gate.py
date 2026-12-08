@@ -1029,6 +1029,20 @@ def check_spillover(
         if not isinstance(existing, dict):
             print(f"Sprint 12 scope map {map_path} must be an object", file=sys.stderr)
             return 2
+        for field, item_type in (
+            ("dropped_sis", str),
+            ("swaps", dict),
+            ("group_d_swaps", dict),
+        ):
+            entries = existing.get(field, [])
+            if not isinstance(entries, list) or not all(
+                isinstance(entry, item_type) for entry in entries
+            ):
+                print(
+                    f"Invalid {field} entries in Sprint 12 scope map {map_path}",
+                    file=sys.stderr,
+                )
+                return 2
     prior_swapped = {
         s.get("deferred_si")
         for s in existing.get("swaps") or existing.get("group_d_swaps") or []
