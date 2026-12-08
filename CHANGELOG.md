@@ -6,6 +6,50 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.8.3-beta] - staging candidate, not deployed yet
+
+Prepared for staging as tag `staging-v0.8.3-beta`: the release candidate for v0.8.0. It is not
+on staging until it is deployed there, by a `staging-v0.8.3-beta` tag push or a
+`staging-deploy.yml` dispatch from `dev`, and that deploy is checked by content. The last beta,
+`staging-v0.8.2-beta`, ran a Backend 29 commits older. Backend pointer at `b0fbdca` (Backend
+`dev`), the head the v0.8.0 promotion will take.
+
+### Fixed
+
+- A hidden feedback entry can no longer be approved (KAN-356). Approving its held note also
+  marked the cook's account as trusted, so their later notes skipped review while the entry
+  stayed hidden. The moderator now shows the entry again first. Two moderation actions on the
+  same entry run one after the other (Backend `403b50c`).
+- Hiding an entry revokes the cook’s trust even if another moderation request just approved
+  it. The service re-reads and locks the cook’s account after locking the entry (Backend #508,
+  KAN-356).
+
+### Changed
+
+- The action under a recipe's feedback reads "Cooked this? Sign in to add your feedback" and
+  is the last row of the panel, in the filled button style. The heading reads "Cooked by 1
+  person" or "Cooked by N people", notes are in quotation marks, and a link to `#feedback`
+  lands with the heading clear of the top of the window (Backend #489, KAN-356).
+- Production reads the feedback moderator list from the `FEEDBACK_MODERATOR_EMAILS` secret
+  instead of an empty setting in `cloudbuild.yaml` (KAN-356). The list decides who can open
+  `/moderation`. The secret has to exist before the v0.8.0 deploy: without it the Flask deploy
+  step fails and the previous revision keeps serving. Staging is unchanged and keeps its own
+  secret. Review email stays off.
+- The brand author name is switched off (KAN-434; Adam, 2026-12-06). Production and staging
+  set `BRAND_AUTHOR_USER_IDS=0`, a user id no account has, so the byline, the Recipe JSON-LD
+  `author.name`, the browse cards and the "From the author" line all show the Google account
+  name, as they do in v0.7.5. The Backend code for "Tasteslikegood - classic" ships but does
+  nothing until that setting names an account. Staging had it set to `2` for the two earlier
+  betas.
+- Backend pointer moved from `1d22354` to `b0fbdca` (Backend `dev` tip). Besides the feedback
+  changes above it carries gunicorn 27.0.1 (from 26.2.0), cachetools 8.0.2 (from
+  7.2.8), ddtrace 4.17.1, google-auth 2.62.2, google-api-python-client 2.202.0,
+  python-multipart 0.0.34 and pandas 3.1.1, with SQLAlchemy kept at 2.0 (2.0.57) for psycopg2;
+  the uv build image 0.13.13; and CI changes that do not reach the image. The release pin is
+  re-taken from Backend `main` when the promotion merges.
+- The candidate includes the lockfile-only update of the indirect development dependency
+  `minimatch` from 11.0.9 to 11.0.10 (cookbook #3919).
+
 ## [0.8.2-beta] - staging
 
 On staging as tag `staging-v0.8.2-beta`, for evaluation before the v0.8.0 production release.
