@@ -1037,6 +1037,13 @@ def check_spillover(
             entries = existing.get(field, [])
             if not isinstance(entries, list) or not all(
                 isinstance(entry, item_type) for entry in entries
+            ) or (
+                item_type is dict
+                and any(
+                    not isinstance(entry.get("deferred_si"), str)
+                    or entry["deferred_si"] not in BASE_SI_EXECUTION
+                    for entry in entries
+                )
             ):
                 print(
                     f"Invalid {field} entries in Sprint 12 scope map {map_path}",

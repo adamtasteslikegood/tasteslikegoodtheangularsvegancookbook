@@ -1027,6 +1027,8 @@ class Sprint12HardGateTests(unittest.TestCase):
                 b'{"dropped_sis":[3]}',
                 b'{"swaps":"S16"}',
                 b'{"group_d_swaps":["S16"]}',
+                b'{"swaps":[{"deferred_si":["S3"]}]}',
+                b'{"group_d_swaps":[{}]}',
             ):
                 with self.subTest(raw=raw):
                     map_file.write_bytes(raw)
