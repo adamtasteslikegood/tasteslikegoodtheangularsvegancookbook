@@ -327,19 +327,32 @@ steps:
       # by hand on the service would be dropped by the next release. Read is
       # on; both generation switches are off. Turning generation on is an
       # edit to this line.
-      # FEEDBACK_* (KAN-356, recipe feedback): left EMPTY on purpose until Adam
-      # sets them. Empty fails closed: no account moderates (the /moderation
-      # page and its API refuse everyone) and no review email is sent. FEEDBACK_MODERATOR_EMAILS is comma-separated, so more
-      # than one address needs gcloud's alternate-delimiter form for this flag
-      # (see `gcloud topic escaping`). FEEDBACK_MODERATION_EMAIL_FROM is the
-      # Workspace address the notice is sent as; _SERVICE_ACCOUNT is optional.
-      - --set-env-vars=FLASK_ENV=production,VALKEY_HOST=10.128.0.11,VALKEY_AUTH_MODE=iam,GOOGLE_CLIENT_ID=746675616486-ssnh50hs4fls688m7bvjqtpak7ob8qu1.apps.googleusercontent.com,FRONTEND_URL=https://www.tasteslikegood.org,SESSION_COOKIE_DOMAIN=.tasteslikegood.org,GCS_BUCKET_NAME=tasteslikegood-recipe-images,GCP_PROJECT_ID=comdottasteslikegood,PUBSUB_INVOKER_SA=pubsub-pusher@comdottasteslikegood.iam.gserviceaccount.com,GEMINI_DEFAULT_MODEL=gemini-3.8-flash,GEMINI_IMAGE_MODEL=gemini-nano-banana-2.1,GEMINI_STEP_IMAGE_MODEL=gemini-3.1-flash-lite-image,AGENT_TOOLS_READ=true,AGENT_TOOLS_GENERATE_TEXT=false,AGENT_TOOLS_GENERATE_IMAGE=false,FEEDBACK_MODERATOR_EMAILS=,FEEDBACK_MODERATION_EMAIL_ENABLED=false,FEEDBACK_MODERATION_EMAIL_FROM=,FEEDBACK_MODERATION_EMAIL_SERVICE_ACCOUNT=
+      # FEEDBACK_* (KAN-356, recipe feedback): review email is OFF and its
+      # settings are left EMPTY on purpose until Adam sets them, so no review
+      # email is sent. FEEDBACK_MODERATION_EMAIL_FROM is the Workspace address
+      # the notice is sent as; _SERVICE_ACCOUNT is optional.
+      # The moderator list, FEEDBACK_MODERATOR_EMAILS, is NOT on this line: it
+      # comes from Secret Manager (--set-secrets below), because this repo is
+      # public.
+      # BRAND_AUTHOR_USER_IDS=0 (KAN-434): the brand author name is switched
+      # OFF. Backend/utils/brand_author.py defaults this to "1" (Adam), which
+      # would show "Tasteslikegood - classic" on his recipes; Adam dropped
+      # that on 2026-12-06, so every byline stays the Google account name.
+      # 0 is a user id no account has. It is 0 rather than empty so the
+      # switch does not depend on how an empty value reaches the container.
+      # To turn the name on, set the account ids here.
+      - --set-env-vars=FLASK_ENV=production,VALKEY_HOST=10.128.0.11,VALKEY_AUTH_MODE=iam,GOOGLE_CLIENT_ID=746675616486-ssnh50hs4fls688m7bvjqtpak7ob8qu1.apps.googleusercontent.com,FRONTEND_URL=https://www.tasteslikegood.org,SESSION_COOKIE_DOMAIN=.tasteslikegood.org,GCS_BUCKET_NAME=tasteslikegood-recipe-images,GCP_PROJECT_ID=comdottasteslikegood,PUBSUB_INVOKER_SA=pubsub-pusher@comdottasteslikegood.iam.gserviceaccount.com,GEMINI_DEFAULT_MODEL=gemini-3.8-flash,GEMINI_IMAGE_MODEL=gemini-nano-banana-2.1,GEMINI_STEP_IMAGE_MODEL=gemini-3.1-flash-lite-image,AGENT_TOOLS_READ=true,AGENT_TOOLS_GENERATE_TEXT=false,AGENT_TOOLS_GENERATE_IMAGE=false,BRAND_AUTHOR_USER_IDS=0,FEEDBACK_MODERATION_EMAIL_ENABLED=false,FEEDBACK_MODERATION_EMAIL_FROM=,FEEDBACK_MODERATION_EMAIL_SERVICE_ACCOUNT=
       # VALKEY_CA_CERT: Memorystore's Google-managed CA, trusted by the Flask
       # IAM Valkey client (Backend/utils/valkey_auth.py) so the response cache
       # (Flask-Caching) uses shared Valkey instead of silently degrading to a
       # per-worker in-process SimpleCache. Same secret express-frontend mounts
       # below; created by scripts/gcloud/setup_valkey_ca.sh.
-      - --set-secrets=GOOGLE_API_KEY=GOOGLE_API_KEY:latest,FLASK_SECRET_KEY=FLASK_SECRET_KEY:latest,GOOGLE_CLIENT_SECRET=GOOGLE_CLIENT_SECRET:latest,DATABASE_URL=DATABASE_URL:latest,VALKEY_CA_CERT=VALKEY_CA_CERT:latest,DD_API_KEY=DD_API_KEY:latest
+      # FEEDBACK_MODERATOR_EMAILS (KAN-356): who may use /moderation, as one
+      # comma-separated line with no line break. The secret is created outside
+      # this build and the runtime account needs secretAccessor on it. If it
+      # is missing, this step fails and the old revision keeps serving. An
+      # address that matches no account fails closed: nobody moderates.
+      - --set-secrets=GOOGLE_API_KEY=GOOGLE_API_KEY:latest,FLASK_SECRET_KEY=FLASK_SECRET_KEY:latest,GOOGLE_CLIENT_SECRET=GOOGLE_CLIENT_SECRET:latest,DATABASE_URL=DATABASE_URL:latest,VALKEY_CA_CERT=VALKEY_CA_CERT:latest,DD_API_KEY=DD_API_KEY:latest,FEEDBACK_MODERATOR_EMAILS=FEEDBACK_MODERATOR_EMAILS:latest
       - --labels=service=flask-backend,dd_sls_mcp_tool=true
       # KAN-170. --no-allow-unauthenticated is NOT what secures this service and
       # never was. It edits the IAM policy (removing allUsers), while the

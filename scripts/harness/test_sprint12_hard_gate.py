@@ -457,7 +457,7 @@ class Sprint12HardGateTests(unittest.TestCase):
                         rendered=stranded_rendered,
                     )
                 self.assertEqual(rc, 1, output)
-                self.assertIn("S16 is dropped via spillover swap", output)
+                self.assertIn("S16 is dropped from Sprint 12 (dropped_sis)", output)
                 self.assertIn("KAN-425/RCP-916", output)
 
                 # 2. Charter gate passes once both KAN-425 and RCP-916 are removed from Sprint 12 / board 168.
@@ -1013,6 +1013,111 @@ class Sprint12HardGateTests(unittest.TestCase):
                         jira, apply_swaps=True, map_path=map_file, dry_run=True
                     )
                 self.assertNotIn("nothing was persisted", err_dry.getvalue())
+        finally:
+            hard_gate.reset_state()
+
+    def test_check_spillover_refuses_to_overwrite_an_invalid_map(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            map_file = Path(tmp) / "sprint12_rcp_map.json"
+            for raw in (
+                b'{"dropped_sis":',
+                b"[]",
+                b"\xff",
+                b'{"dropped_sis":"S3"}',
+                b'{"dropped_sis":[3]}',
+                b'{"swaps":"S16"}',
+                b'{"group_d_swaps":["S16"]}',
+                b'{"swaps":[{"deferred_si":["S3"]}]}',
+                b'{"group_d_swaps":[{}]}',
+            ):
+                with self.subTest(raw=raw):
+                    map_file.write_bytes(raw)
+                    jira = Mock()
+                    with contextlib.redirect_stderr(io.StringIO()) as stderr:
+                        rc = hard_gate.check_spillover(
+                            jira, apply_swaps=True, map_path=map_file
+                        )
+                    self.assertEqual(rc, 2)
+                    self.assertIn("scope map", stderr.getvalue())
+                    self.assertEqual(map_file.read_bytes(), raw)
+                    jira.sprint_issues.assert_not_called()
+
+    def test_check_spillover_reruns_keep_the_replan_decisions_in_dropped_sis(self):
+        # dropped_sis holds two kinds of entry: an SI deferred by a spillover
+        # swap, and an SI dropped by a recorded decision (the 2026-12-06
+        # re-plan). A spillover rerun recomputes only the first kind; it must
+        # never erase a decision, or a later bootstrap would put the dropped
+        # rows back in Sprint 12.
+        import json as _json
+
+        def open_item(n):
+            return {
+                "key": "KAN-%d" % n,
+                "fields": {
+                    "summary": "open %d" % n,
+                    "status": {
+                        "name": "In Progress",
+                        "statusCategory": {"key": "indeterminate"},
+                    },
+                },
+            }
+
+        def run(map_file, items):
+            jira = Mock()
+            jira.sprint_issues.return_value = items
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(
+                io.StringIO()
+            ):
+                hard_gate.check_spillover(jira, apply_swaps=True, map_path=map_file)
+            return _json.loads(map_file.read_text(encoding="utf-8"))
+
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                map_file = Path(tmp) / "sprint12_rcp_map.json"
+                map_file.write_text(
+                    _json.dumps({"dropped_sis": ["S3", "S15"]}), encoding="utf-8"
+                )
+                # One open Sprint 11 item: its swap defers S16 on top.
+                swapped = run(map_file, [open_item(301)])
+                self.assertEqual(swapped["dropped_sis"], ["S3", "S15", "S16"])
+                self.assertEqual(
+                    [s["deferred_si"] for s in swapped["swaps"]], ["S16"]
+                )
+                # Spillover changes to two items: the swap entries follow it.
+                changed = run(map_file, [open_item(301), open_item(302)])
+                self.assertEqual(changed["dropped_sis"], ["S3", "S15", "S16", "S14"])
+                # Zero spillover: the swap entries go, the decisions stay.
+                cleared = run(map_file, [])
+                self.assertEqual(cleared["dropped_sis"], ["S3", "S15"])
+                self.assertEqual(cleared["swaps"], [])
+
+                map_file.write_text(
+                    _json.dumps({"dropped_sis": ["S3", "S15", "S16"]}),
+                    encoding="utf-8",
+                )
+                swapped = run(map_file, [open_item(301)])
+                self.assertEqual(
+                    [s["deferred_si"] for s in swapped["swaps"]], ["S14"]
+                )
+                cleared = run(map_file, [])
+                self.assertEqual(cleared["dropped_sis"], ["S3", "S15", "S16"])
+                self.assertEqual(cleared["swaps"], [])
+
+                jira = Mock()
+                jira.sprint_issues.return_value = [open_item(n) for n in (301, 302, 303)]
+                out = io.StringIO()
+                before = map_file.read_text(encoding="utf-8")
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(
+                    io.StringIO()
+                ):
+                    rc = hard_gate.check_spillover(
+                        jira, as_json=True, apply_swaps=True, map_path=map_file
+                    )
+                self.assertEqual(rc, 1)
+                summary = _json.loads(out.getvalue())
+                self.assertEqual(summary["max_spillover"], 2)
+                self.assertEqual(summary["overflow_items"], ["KAN-303"])
+                self.assertEqual(map_file.read_text(encoding="utf-8"), before)
         finally:
             hard_gate.reset_state()
 
