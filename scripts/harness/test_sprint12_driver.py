@@ -10,6 +10,8 @@ and that ``SPRINT_12_HARNESS_PLAN.json`` stays in lockstep with
 import contextlib
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -21,6 +23,7 @@ REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO / ".claude" / "skills" / "harness-qa-loop"))
 import plan_qa  # noqa: E402
+import sprint12_artifact as artifact  # noqa: E402
 import sprint10_driver as base_driver  # noqa: E402
 import sprint12_driver as driver  # noqa: E402
 import sprint12_hard_gate as hard_gate  # noqa: E402
@@ -124,7 +127,8 @@ class FakeControllerTests(unittest.TestCase):
                 }
 
         with patch.object(hard_gate, "Jira", return_value=FakeJira()):
-            rc, out = self.run_driver("--check-spillover", "--json")
+            with patch.object(hard_gate, "RCP_MAP_PATH", None):
+                rc, out = self.run_driver("--check-spillover", "--json")
             self.assertEqual(rc, 0, out)
             payload = json.loads(out)
             self.assertEqual(payload["spillover_count"], 1)
@@ -167,25 +171,27 @@ class FakeControllerTests(unittest.TestCase):
     def test_compile_plan_ignores_in_memory_scope_when_the_map_file_is_gone(self):
         # sprint12_rcp_map.json is the durable scope state. If an operator
         # wipes it, stale in-process SWAPS / DROPPABLE_SIS must not keep
-        # marking T16 carried or wiring KAN-306 into T18.
+        # marking T9 carried or wiring KAN-306 into T18. (S9 / T9 is the
+        # example because the 2026-12-06 re-plan keeps it; the plan itself
+        # now marks the rolled SIs, S16 among them, ``carried_to``.)
         missing = Path(self.tmp.name) / "gone.json"
         try:
-            hard_gate.DROPPABLE_SIS.add("S16")
+            hard_gate.DROPPABLE_SIS.add("S9")
             hard_gate.SWAPS.append(
                 {
                     "si": "CARRY-KAN-306",
                     "carried_in": "KAN-306",
                     "acceptance_rcp": "RCP-499",
-                    "deferred_si": "S16",
-                    "deferred_kan": "KAN-425",
+                    "deferred_si": "S9",
+                    "deferred_kan": "KAN-435",
                 }
             )
             compiled = driver.compile_plan(driver.PLAN, map_path=missing)
         finally:
             hard_gate.reset_state()
         by_id = {t["id"]: t for t in compiled["tasks"]}
-        self.assertFalse(by_id["T16"].get("carried_to"))
-        self.assertIn("T16", by_id["T18"]["depends_on"])
+        self.assertFalse(by_id["T9"].get("carried_to"))
+        self.assertIn("T9", by_id["T18"]["depends_on"])
         self.assertNotIn("KAN-306", by_id["T18"]["jira"])
 
     def test_day1_cutover_dry_run_flag_forwards_to_hard_gate(self):
@@ -355,20 +361,21 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
                     ".github/workflows/", rules["must_not_touch"], lane
                 )
 
-    def test_backend_tasks_target_the_backend_repo_in_gh_pr_list(self):
-        backend_repo = self.plan["repo_scope"]["backend_repo"]
-        # Tasks that are purely Backend SIs must query -R adamtasteslikegood/tasteslikegood.com
+    def test_backend_tasks_prove_their_build_in_the_backend_repo(self):
+        # Tasks that are purely Backend SIs must look for their build PR in
+        # the Backend repo, through sprint12_artifact.py.
         backend_only_tasks = (
             "T2",
             "T3",
             "T6",
             "T7",
             "T9",
-            "T10",
             "T11",
             "T12",
-            "T14",
             "T16",
+            "T20",
+            "T21",
+            "T22",
         )
         by_id = {t["id"]: t for t in self.plan["tasks"]}
         for tid in backend_only_tasks:
@@ -376,11 +383,342 @@ class Sprint12PlanIntegrityTests(unittest.TestCase):
                 cmds = [
                     c["cmd"]
                     for c in by_id[tid]["verification"]
-                    if c["cmd"].startswith("gh pr list")
+                    if "sprint12_artifact.py build-pr" in c["cmd"]
                 ]
-                self.assertTrue(cmds, f"{tid} has no gh pr list check")
+                self.assertTrue(cmds, f"{tid} has no build-pr check")
                 for cmd in cmds:
-                    self.assertIn(f"-R {backend_repo}", cmd)
+                    self.assertIn("--repo backend", cmd)
+        self.assertEqual(
+            artifact.REPOS,
+            {
+                "backend": self.plan["repo_scope"]["backend_repo"],
+                "cookbook": self.plan["repo_scope"]["frontend_repo"],
+            },
+        )
+
+    # --- re-plan of 2026-12-06 -------------------------------------------
+
+    def _machine_checks(self):
+        for t in self.plan["tasks"]:
+            for c in t["verification"]:
+                if c["kind"] != "manual-evidence":
+                    yield t, c
+
+    def test_no_check_is_a_fuzzy_pr_search(self):
+        # `gh pr list --search KAN-n ... length >= 1` passed on 2026-12-06 for
+        # 13 tasks with no build work: GitHub search matches bodies and
+        # near-miss keys. A build PR is proven by sprint12_artifact.py only.
+        for t, c in self._machine_checks():
+            with self.subTest(tid=t["id"], cmd=c["cmd"]):
+                self.assertNotIn("gh pr list", c["cmd"])
+                self.assertNotIn("--search", c["cmd"])
+
+    def test_every_board_check_requires_done(self):
+        # Without --require-done the gate passes any status but To Do, and
+        # creating a branch alone moves a row to In Progress.
+        for t, c in self._machine_checks():
+            if c["kind"] != "board":
+                continue
+            with self.subTest(tid=t["id"]):
+                self.assertTrue(
+                    "--require-done" in c["cmd"] or "--verify-process-lane" in c["cmd"],
+                    c["cmd"],
+                )
+
+    def test_a_task_whose_done_when_says_production_checks_the_release(self):
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+        for tid in ("T1", "T2", "T7", "T9", "T19", "T20", "T21", "T22"):
+            with self.subTest(tid=tid):
+                cmds = [c["cmd"] for c in by_id[tid]["verification"]]
+                self.assertTrue(
+                    any("build-pr" in c and "--released" in c for c in cmds), cmds
+                )
+
+    def test_the_feedback_release_is_checked_for_each_fix_that_ships_in_it(self):
+        # S6 and S10 ship in the feedback release with S1, and five tasks
+        # wait for all three. T1's release check covers only PRs titled
+        # KAN-356, so each companion proves its own release: S6 in Backend,
+        # S10 in both repositories it was built in.
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+        build = "python3 scripts/harness/sprint12_artifact.py build-pr --repo %s --key %s --released"
+        for tid, repo, key in (
+            ("T6", "backend", "KAN-426"),
+            ("T10", "backend", "KAN-421"),
+            ("T10", "cookbook", "KAN-421"),
+        ):
+            with self.subTest(tid=tid, repo=repo):
+                self.assertIn(
+                    build % (repo, key),
+                    [c["cmd"] for c in by_id[tid]["verification"]],
+                )
+        # No surviving task proves a build by "merged into dev" alone.
+        for task in self.plan["tasks"]:
+            if task.get("carried_to"):
+                continue
+            for check in task["verification"]:
+                if "build-pr" in check["cmd"]:
+                    self.assertIn("--released", check["cmd"], task["id"])
+
+    def test_release_settings_are_read_at_the_release_tag(self):
+        # What a release deploys with is checked in cloudbuild.yaml at the
+        # release tag, by exact value: the moderator list and the switched-off
+        # brand author for the feedback release (T1), and the chosen step
+        # image model on every target that sets the image model (T20). A
+        # count of matching lines, or a grep of the working tree, proves
+        # neither the value nor the release.
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+
+        def cmds(task_id):
+            return [c["cmd"] for c in by_id[task_id]["verification"]]
+
+        for name, value, flag in (
+            (
+                "FEEDBACK_MODERATOR_EMAILS",
+                "FEEDBACK_MODERATOR_EMAILS:latest",
+                "set-secrets",
+            ),
+            ("BRAND_AUTHOR_USER_IDS", "0", "set-env-vars"),
+        ):
+            self.assertIn(
+                "python3 scripts/harness/sprint12_artifact.py release-config "
+                f"--path cloudbuild.yaml --name {name} --value {value} "
+                f"--step-id 'Deploy Flask Backend' --flag {flag}",
+                cmds("T1"),
+            )
+        self.assertIn(
+            "python3 scripts/harness/sprint12_artifact.py release-config "
+            "--path cloudbuild.yaml --name GEMINI_STEP_IMAGE_MODEL "
+            "--value gemini-3.1-flash-lite-image --on-lines-with GEMINI_IMAGE_MODEL=",
+            cmds("T20"),
+        )
+        self.assertIn(
+            "python3 scripts/harness/sprint12_artifact.py step-image-default "
+            "--value gemini-3.1-flash-lite-image",
+            cmds("T20"),
+        )
+        for task in self.plan["tasks"]:
+            for check in task["verification"]:
+                self.assertNotIn("git show origin/main:", check["cmd"], task["id"])
+
+    def test_s9_proves_publish_time_and_the_backfill(self):
+        # Adam, 2026-12-06: rich results on all published recipes, and added
+        # when a recipe is published. One live URL proves neither.
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+        checks = by_id["T9"]["verification"]
+        self.assertIn(
+            'cd Backend && uv run pytest -q -k "image_crops and publish"',
+            [c["cmd"] for c in checks if c["kind"] == "artifact"],
+        )
+        manual = [c["cmd"] for c in checks if c["kind"] == "manual-evidence"]
+        self.assertTrue(
+            [
+                c
+                for c in manual
+                if "Backfill report covering every published recipe" in c
+            ]
+        )
+
+    def test_every_task_names_a_live_skill_by_a_path_that_is_not_one_machine_s(self):
+        # The gstack `investigate` skill was retired upstream on 2026-11-07
+        # with no replacement, and the plan named it by a path under one
+        # person's home directory. A skill is named by its marketplace path.
+        for task in self.plan["tasks"]:
+            skill, path = task["skill"], task["skill_path"]
+            self.assertNotEqual(skill, "investigate", task["id"])
+            self.assertNotIn("gstack", path, task["id"])
+            self.assertFalse(path.startswith(("/", "~")), "%s: %s" % (task["id"], path))
+            self.assertNotIn("/home/", path, task["id"])
+            self.assertTrue(
+                path.endswith("/skills/%s/SKILL.md" % skill),
+                "%s: %s" % (task["id"], path),
+            )
+
+    def test_skill_paths_resolve_in_the_marketplace_repository(self):
+        source = self.plan["replan"]["skills_source"]
+        self.assertRegex(source["repo"], r"^[\w.-]+/[\w.-]+$")
+        self.assertRegex(source["commit"], r"^[0-9a-f]{40}$")
+        root = os.environ.get("HARNESS_SKILLS_ROOT")
+        if not root:
+            self.assertNotEqual(os.environ.get("GITHUB_ACTIONS"), "true")
+            self.skipTest("HARNESS_SKILLS_ROOT is not set")
+        head = subprocess.check_output(
+            ["git", "-C", root, "rev-parse", "HEAD"], text=True
+        ).strip()
+        self.assertEqual(head, source["commit"])
+        for task in self.plan["tasks"]:
+            skill_md = Path(root) / task["skill_path"]
+            self.assertTrue(skill_md.is_file(), "%s: %s" % (task["id"], skill_md))
+            head = skill_md.read_text(encoding="utf-8").split("---")[1]
+            self.assertRegex(
+                head, r'(?m)^name:\s*"?%s"?\s*$' % task["skill"], task["id"]
+            )
+
+    def test_s18_checks_model_config_only_at_the_release(self):
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+        artifacts = {
+            check["cmd"]
+            for check in by_id["T20"]["verification"]
+            if check["kind"] == "artifact"
+        }
+        self.assertEqual(
+            artifacts,
+            {
+                "python3 scripts/harness/sprint12_artifact.py build-pr "
+                "--repo backend --key KAN-472 --released",
+                "python3 scripts/harness/sprint12_artifact.py step-image-default "
+                "--value gemini-3.1-flash-lite-image",
+                "python3 scripts/harness/sprint12_artifact.py release-config "
+                "--path cloudbuild.yaml --name GEMINI_STEP_IMAGE_MODEL "
+                "--value gemini-3.1-flash-lite-image --on-lines-with GEMINI_IMAGE_MODEL=",
+                "cd Backend && uv run pytest -q -k step_image",
+            },
+        )
+
+    def test_s7_proves_a_hub_lists_only_its_own_tag(self):
+        # One-recipe and no-recipe tests pass for a hub that also lists
+        # recipes carrying some other tag. The own_tag test closes that.
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+        cmds = [
+            c["cmd"] for c in by_id["T7"]["verification"] if c["kind"] == "artifact"
+        ]
+        for selector in (
+            "tag_hub and one_recipe",
+            "tag_hub and no_recipes",
+            "tag_hub and own_tag",
+        ):
+            self.assertIn('cd Backend && uv run pytest -q -k "%s"' % selector, cmds)
+
+    def test_feedback_first_is_the_only_order_the_task_dag_enforces(self):
+        # Adam, 2026-12-06: feedback is the priority, so the rich-results
+        # tasks and the tag-hub task wait for the feedback release (T1 with
+        # T6 and T10). None of the five waits for another: `start` needs a
+        # dependency verified, and verified means Done and in a release, so a
+        # chain among them would allow one task per release. They are built
+        # in parallel as stacked PRs that ship together; their order of work
+        # is prose in the charter, not a gate.
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+        five = ("T20", "T21", "T22", "T9", "T7")
+        for task_id in five:
+            deps = set(by_id[task_id]["depends_on"])
+            self.assertEqual(deps, {"T0", "T23", "T1", "T6", "T10"}, task_id)
+            self.assertFalse(deps & set(five), task_id)
+
+    def test_refactor_task_no_longer_runs_the_structural_gate(self):
+        # Adam, 2026-12-06: the refactor is done and the check is removed,
+        # because the code has evolved since the promotion.
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+        cmds = [c["cmd"] for c in by_id["T23"]["verification"]]
+        self.assertFalse(
+            [
+                c
+                for c in cmds
+                if "refactor_hard_gate.py" in c and not c.startswith("MANUAL:")
+            ]
+        )
+        self.assertTrue([c for c in cmds if "merge-base --is-ancestor" in c])
+        ancestry = [c for c in cmds if "merge-base --is-ancestor" in c][0]
+        self.assertIn("git rev-parse --is-shallow-repository", ancestry)
+        self.assertIn("git -C Backend rev-parse --is-shallow-repository", ancestry)
+        self.assertIn(
+            "git -C Backend fetch -q --no-recurse-submodules --unshallow origin",
+            ancestry,
+        )
+        self.assertNotIn("origin/chore/refactor_argon_integration", ancestry)
+        self.assertIn("+refs/heads/dev:refs/remotes/origin/dev", ancestry)
+        for sha in (
+            "269f1481c476ce0a57c601e5fbf8473042b86793",
+            "f962f96ac82bc4e3d1d8aecd583b20d4b67edb2e",
+        ):
+            self.assertIn(f"merge-base --is-ancestor {sha} origin/dev", ancestry)
+        board = [c for c in cmds if "--require-done" in c]
+        self.assertEqual(len(board), 1)
+        for key in ("KAN-479", "KAN-466", "KAN-467"):
+            self.assertIn(key, board[0])
+
+    def test_carried_tasks_are_exactly_the_dropped_sis_in_the_map(self):
+        # The plan (driver) and the map (gate) must agree on what left the
+        # sprint: a task carried only in the plan would still be gated, and an
+        # SI dropped only in the map would still be startable by its text.
+        scope = json.loads(hard_gate.RCP_MAP_PATH.read_text(encoding="utf-8"))
+        carried = {t["si"] for t in self.plan["tasks"] if t.get("carried_to")}
+        self.assertEqual(carried, set(scope.get("dropped_sis") or []))
+        self.assertEqual(
+            set(self.plan["replan"]["dropped"]) | set(self.plan["replan"]["rolled"]),
+            carried,
+        )
+        self.assertEqual({"S3", "S4", "S8", "S11", "S12", "S15", "S16"}, carried)
+        for si in (
+            "charter",
+            "S1",
+            "S6",
+            "S7",
+            "S9",
+            "S10",
+            "S18",
+            "S19",
+            "S20",
+            "S21",
+            "close",
+        ):
+            self.assertNotIn(si, carried)
+
+    def test_dropped_sis_leave_the_gate_and_must_leave_the_sprint(self):
+        hard_gate.apply_rcp_map(hard_gate.RCP_MAP_PATH)
+        try:
+            for key in ("KAN-434", "KAN-277"):
+                self.assertNotIn(key, hard_gate.REQUIRED)
+                self.assertIn(key, hard_gate.DROPPABLE)
+            self.assertLessEqual({"S3", "S15"}, hard_gate.DROPPABLE_SIS)
+            self.assertIn("KAN-356", hard_gate.REQUIRED)
+            for si, kan, rcp in (
+                ("S5", "KAN-334", "RCP-135"),
+                ("S13", "KAN-400", "RCP-176"),
+                ("S14", "KAN-404", "RCP-177"),
+            ):
+                self.assertIn(kan, hard_gate.REQUIRED)
+                self.assertEqual(hard_gate.ACCEPTANCE[si], rcp)
+                self.assertNotIn(si, hard_gate.DROPPABLE_SIS)
+        finally:
+            hard_gate.reset_state()
+
+    def test_restored_tasks_prove_their_own_release_and_behavior(self):
+        by_id = {t["id"]: t for t in self.plan["tasks"]}
+        contracts = (
+            ("T5", "KAN-334", {"cookbook"}, {"publish-toggle-sync.test.ts"}),
+            (
+                "T13",
+                "KAN-400",
+                {"backend", "cookbook"},
+                {"webmcp.test.ts", "tests/test_webmcp_public_pages.py"},
+            ),
+            ("T14", "KAN-404", {"cookbook"}, {"agent-tools-limits.test.ts"}),
+        )
+        for task_id, key, repos, cases in contracts:
+            with self.subTest(task_id=task_id):
+                task = by_id[task_id]
+                self.assertFalse(task.get("carried_to"))
+                self.assertEqual(set(task["depends_on"]), {"T0", "T23"})
+                commands = {check["cmd"] for check in task["verification"]}
+                self.assertEqual(
+                    {cmd for cmd in commands if "build-pr" in cmd},
+                    {
+                        "python3 scripts/harness/sprint12_artifact.py build-pr "
+                        f"--repo {repo} --key {key} --released"
+                        for repo in repos
+                    },
+                )
+                for case in cases:
+                    self.assertTrue(any(cmd.endswith(f" {case}") for cmd in commands))
+
+    def test_landed_cutover_is_read_only_and_not_preverified(self):
+        tasks = {task["id"]: task for task in self.plan["tasks"]}
+        t0 = tasks["T0"]
+        self.assertFalse(t0.get("carried_to"))
+        self.assertEqual(t0["status"], "pending")
+        self.assertIn("verification only", t0["objective"])
+        for check in t0["verification"]:
+            self.assertNotIn("--bootstrap-charter", check["cmd"])
+            self.assertNotIn("--day1-cutover", check["cmd"])
 
 
 if __name__ == "__main__":
