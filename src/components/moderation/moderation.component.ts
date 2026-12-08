@@ -6,6 +6,7 @@ import {
   parseServerTime,
   type ModerationAction,
   type ModerationLists,
+  type ModerationLookup,
   type ModerationRow,
 } from '../../services/feedback.service';
 
@@ -134,6 +135,69 @@ const RESULT_WORDS: Record<ModerationAction, string> = {
                 </ul>
               }
             </details>
+
+            <details class="mb-8">
+              <summary
+                class="cursor-pointer text-xl font-bold text-stone-800 min-h-[44px] flex items-center"
+              >
+                Find approved notes and star ratings
+              </summary>
+              <form class="my-2" (submit)="$event.preventDefault(); lookUp(slugInput.value)">
+                <label for="feedback-recipe-slug" class="block font-semibold">Recipe slug</label>
+                <p id="feedback-slug-help" class="text-stone-600 text-sm">
+                  Enter the part of the recipe address after /r/.
+                </p>
+                <input
+                  #slugInput
+                  id="feedback-recipe-slug"
+                  aria-describedby="feedback-slug-help"
+                  required
+                  maxlength="255"
+                  class="border rounded px-3 min-h-[44px] mr-2"
+                />
+                <button
+                  type="submit"
+                  [disabled]="lookupStatus() === 'loading' || busy() !== null"
+                  class="underline min-h-[44px]"
+                >
+                  Find feedback
+                </button>
+              </form>
+              @switch (lookupStatus()) {
+                @case ('loading') {
+                  <p role="status">Looking up feedback…</p>
+                }
+                @case ('refused') {
+                  <p role="status">This lookup is for feedback moderators.</p>
+                }
+                @case ('error') {
+                  <p role="status">Could not find feedback. Try again.</p>
+                }
+                @case ('ready') {
+                  @if (lookupPage(); as page) {
+                    @if (page.entries.length === 0) {
+                      <p role="status">No matching feedback for this recipe.</p>
+                    } @else {
+                      <ul class="divide-y divide-stone-200 border-y border-stone-200">
+                        @for (row of page.entries; track row.id) {
+                          <ng-container *ngTemplateOutlet="rowTpl; context: { $implicit: row }" />
+                        }
+                      </ul>
+                      @if (page.next_before !== null) {
+                        <button
+                          type="button"
+                          [disabled]="busy() !== null"
+                          (click)="lookUp(lookupSlug(), page.next_before)"
+                          class="underline min-h-[44px]"
+                        >
+                          Older feedback
+                        </button>
+                      }
+                    }
+                  }
+                }
+              }
+            </details>
           }
         }
       }
@@ -231,6 +295,9 @@ export class ModerationComponent implements OnInit {
 
   readonly status = signal<'loading' | 'ready' | 'refused' | 'error'>('loading');
   readonly lists = signal<ModerationLists | null>(null);
+  readonly lookupStatus = signal<'idle' | 'loading' | 'ready' | 'refused' | 'error'>('idle');
+  readonly lookupPage = signal<ModerationLookup | null>(null);
+  readonly lookupSlug = signal('');
   /** The result written on a row after an action, kept until reload (R13). */
   readonly results = signal<Record<number, string>>({});
   readonly busy = signal<number | null>(null);
@@ -253,6 +320,16 @@ export class ModerationComponent implements OnInit {
     } else {
       this.status.set(result.kind);
     }
+  }
+
+  async lookUp(input: string, before: number | null = null) {
+    const slug = input.trim();
+    if (!slug || this.lookupStatus() === 'loading' || this.busy() !== null) return;
+    this.lookupSlug.set(slug);
+    this.lookupStatus.set('loading');
+    const result = await this.feedback.moderationLookup(slug, before);
+    this.lookupPage.set(result.kind === 'ok' ? result.page : null);
+    this.lookupStatus.set(result.kind === 'ok' ? 'ready' : result.kind);
   }
 
   stars(n: number): string {
@@ -289,6 +366,11 @@ export class ModerationComponent implements OnInit {
               ),
             }
           : l
+      );
+      this.lookupPage.update((page) =>
+        page
+          ? { ...page, entries: page.entries.map((r) => (r.id === updated.id ? updated : r)) }
+          : page
       );
       this.results.update((r) => ({ ...r, [row.id]: RESULT_WORDS[action] }));
     } finally {

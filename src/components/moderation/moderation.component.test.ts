@@ -2,9 +2,10 @@
  * KAN-356 (R13) — which actions a moderation row offers, and its state line.
  */
 import '@angular/compiler';
-import { describe, expect, it } from 'vitest';
-import { rowActions, rowStateLine } from './moderation.component';
-import type { ModerationRow } from '../../services/feedback.service';
+import { Injector, runInInjectionContext } from '@angular/core';
+import { describe, expect, it, vi } from 'vitest';
+import { ModerationComponent, rowActions, rowStateLine } from './moderation.component';
+import { FeedbackService, type ModerationRow } from '../../services/feedback.service';
 
 const row = (fields: Partial<ModerationRow> = {}): ModerationRow => ({
   id: 1,
@@ -28,6 +29,46 @@ const row = (fields: Partial<ModerationRow> = {}): ModerationRow => ({
 });
 
 const names = (r: ModerationRow) => rowActions(r).map((a) => a.action);
+
+describe('moderation lookup after reload', () => {
+  it('pages approved and stars-only rows and uses the existing hide actions', async () => {
+    const stars = row({ id: 2 });
+    const approved = row({ note: 'A tested note', note_status: 'approved' });
+    const feedback = {
+      moderationLists: vi.fn().mockResolvedValue({
+        kind: 'ok',
+        lists: { held: [], published_without_review: [], hidden_and_deleted: [] },
+      }),
+      moderationLookup: vi
+        .fn()
+        .mockResolvedValueOnce({ kind: 'ok', page: { entries: [stars], next_before: 2 } })
+        .mockResolvedValueOnce({ kind: 'ok', page: { entries: [approved], next_before: null } }),
+      moderate: vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, row: { ...stars, entry_hidden: true } })
+        .mockResolvedValueOnce({ ok: true, row: { ...approved, note_status: 'hidden' } }),
+    };
+    const injector = Injector.create({
+      providers: [{ provide: FeedbackService, useValue: feedback }],
+    });
+    const component = runInInjectionContext(injector, () => new ModerationComponent());
+    await component.reload();
+    expect(component.lists()?.held).toEqual([]);
+    await component.lookUp(' thai ');
+    expect(feedback.moderationLookup).toHaveBeenCalledWith('thai', null);
+    expect(names(component.lookupPage()!.entries[0])).toEqual(['hide-entry']);
+    await component.run(component.lookupPage()!.entries[0], 'hide-entry');
+    expect(feedback.moderate).toHaveBeenCalledWith(2, 'hide-entry');
+    expect(component.lookupPage()?.entries[0].entry_hidden).toBe(true);
+
+    await component.lookUp(component.lookupSlug(), component.lookupPage()!.next_before);
+    expect(feedback.moderationLookup).toHaveBeenLastCalledWith('thai', 2);
+    expect(names(component.lookupPage()!.entries[0])).toEqual(['hide-note', 'hide-entry']);
+    await component.run(component.lookupPage()!.entries[0], 'hide-note');
+    expect(feedback.moderate).toHaveBeenCalledWith(1, 'hide-note');
+    expect(component.lookupPage()?.entries[0].note_status).toBe('hidden');
+  });
+});
 
 describe('rowActions', () => {
   it('offers approve, reject and hide for a held note', () => {
