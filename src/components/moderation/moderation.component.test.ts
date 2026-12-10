@@ -42,6 +42,7 @@ describe('moderation lookup after reload', () => {
       moderationLookup: vi
         .fn()
         .mockResolvedValueOnce({ kind: 'ok', page: { entries: [stars], next_before: 2 } })
+        .mockResolvedValueOnce({ kind: 'error' })
         .mockResolvedValueOnce({ kind: 'ok', page: { entries: [approved], next_before: null } }),
       moderate: vi
         .fn()
@@ -63,10 +64,22 @@ describe('moderation lookup after reload', () => {
 
     await component.lookUp(component.lookupSlug(), component.lookupPage()!.next_before);
     expect(feedback.moderationLookup).toHaveBeenLastCalledWith('thai', 2);
-    expect(names(component.lookupPage()!.entries[0])).toEqual(['hide-note', 'hide-entry']);
-    await component.run(component.lookupPage()!.entries[0], 'hide-note');
+    expect(component.lookupStatus()).toBe('ready');
+    expect(component.lookupPageError()).toBe(true);
+    expect(component.lookupPage()).toEqual({
+      entries: [{ ...stars, entry_hidden: true }],
+      next_before: 2,
+    });
+
+    await component.lookUp(component.lookupSlug(), component.lookupPage()!.next_before);
+    expect(feedback.moderationLookup).toHaveBeenLastCalledWith('thai', 2);
+    expect(component.lookupPageError()).toBe(false);
+    expect(component.lookupPage()?.entries.map((entry) => entry.id)).toEqual([2, 1]);
+    expect(component.lookupPage()?.next_before).toBeNull();
+    expect(names(component.lookupPage()!.entries[1])).toEqual(['hide-note', 'hide-entry']);
+    await component.run(component.lookupPage()!.entries[1], 'hide-note');
     expect(feedback.moderate).toHaveBeenCalledWith(1, 'hide-note');
-    expect(component.lookupPage()?.entries[0].note_status).toBe('hidden');
+    expect(component.lookupPage()?.entries[1].note_status).toBe('hidden');
   });
 });
 

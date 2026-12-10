@@ -174,6 +174,9 @@ const RESULT_WORDS: Record<ModerationAction, string> = {
                   <p role="status">Could not find feedback. Try again.</p>
                 }
                 @case ('ready') {
+                  @if (lookupPageError()) {
+                    <p role="status">Could not load older feedback. Try again.</p>
+                  }
                   @if (lookupPage(); as page) {
                     @if (page.entries.length === 0) {
                       <p role="status">No matching feedback for this recipe.</p>
@@ -297,6 +300,7 @@ export class ModerationComponent implements OnInit {
   readonly lists = signal<ModerationLists | null>(null);
   readonly lookupStatus = signal<'idle' | 'loading' | 'ready' | 'refused' | 'error'>('idle');
   readonly lookupPage = signal<ModerationLookup | null>(null);
+  readonly lookupPageError = signal(false);
   readonly lookupSlug = signal('');
   /** The result written on a row after an action, kept until reload (R13). */
   readonly results = signal<Record<number, string>>({});
@@ -325,11 +329,25 @@ export class ModerationComponent implements OnInit {
   async lookUp(input: string, before: number | null = null) {
     const slug = input.trim();
     if (!slug || this.lookupStatus() === 'loading' || this.busy() !== null) return;
+    const previous = before !== null && slug === this.lookupSlug() ? this.lookupPage() : null;
     this.lookupSlug.set(slug);
+    this.lookupPageError.set(false);
     this.lookupStatus.set('loading');
     const result = await this.feedback.moderationLookup(slug, before);
-    this.lookupPage.set(result.kind === 'ok' ? result.page : null);
-    this.lookupStatus.set(result.kind === 'ok' ? 'ready' : result.kind);
+    if (result.kind === 'ok') {
+      this.lookupPage.set(
+        previous
+          ? { ...result.page, entries: [...previous.entries, ...result.page.entries] }
+          : result.page
+      );
+      this.lookupStatus.set('ready');
+    } else if (previous && result.kind === 'error') {
+      this.lookupPageError.set(true);
+      this.lookupStatus.set('ready');
+    } else {
+      this.lookupPage.set(null);
+      this.lookupStatus.set(result.kind);
+    }
   }
 
   stars(n: number): string {
