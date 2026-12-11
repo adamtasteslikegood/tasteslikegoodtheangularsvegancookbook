@@ -187,7 +187,7 @@ const STAR_CHOICES = [1, 2, 3, 4, 5] as const;
                     <label
                       for="feedback-note"
                       class="block text-base font-semibold text-stone-800 mb-1"
-                      >What I changed (optional)</label
+                      >Comment (optional)</label
                     >
                     <textarea
                       id="feedback-note"
