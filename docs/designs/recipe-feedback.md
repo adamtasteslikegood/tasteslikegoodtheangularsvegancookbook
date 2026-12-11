@@ -78,7 +78,7 @@ Items marked (proposed) were this design's defaults. Adam approved the doc on 20
 
 Entry and identity
 
-- An entry is: "I cooked this", a required 1 to 5 star rating (proposed), and an optional "what I changed" note with a length cap. One entry per account per public recipe. Because stars are required, "Cooked by N", the rating count and the JSON-LD `ratingCount` are the same number.
+- An entry is: "I cooked this", a required 1 to 5 star rating, and an optional comment with a length cap. One entry per account per public recipe. Because stars are required, "Cooked by N", the rating count and the JSON-LD `ratingCount` are the same number.
 - The owner of an entry can delete it and post a new one. In the first version an entry is not edited in place (Adam, 2026-10-13: "for the first version of this feat go with delete and re-post"). Deleting recomputes the recipe's count, average and threshold. A deleted entry stays visible to Adam in the moderation view, and a hide placed on it carries over to the cook's next entry on that recipe.
 - Target recipe: an entry is keyed to a public recipe's id. A saved copy resolves to its public source through `Recipe.source_recipe_id`, which is always one step: the server refuses to publish a saved copy, so a copy never becomes a target and there are no copies of copies (corrected by the eng review, 2026-10-13; see finding S1).
 - Where the control lives: for a cook, on their saved copy; for an author, on their own published recipe in the app.
@@ -132,14 +132,14 @@ PUBLIC /r/<slug>  (server-rendered, read-only; full order in R9)
   h2 Cooked by 7 people            <- the count; a heading, not a badge ("Cooked by 1 person" at one)
      4.6 ★ average from 7 cooks    <- only at >= 3 non-author entries
      h3 From the author ★★★★★ "..." <- outside the count and average (R10)
-     “Used oat milk, baked 5 min longer.”  Sam · October 2026   <- approved notes in quotation marks, newest first
+     ★★★★☆ “Used oat milk, baked 5 min longer.”  Sam · October 2026   <- eligible cook rows, newest first
      [Cooked this? Sign in to add your feedback]   <- the panel's last row, filled button, no text under it (R8)
         |
         v  sign in first, then save, then the saved copy opens at the form (R8, R15)
 SAVED COPY in the app  (signed in)
   h3 Your feedback                 <- below the private pencil notes, separate from them
      ( )1 ( )2 ( )3 ( )4 ( )5      <- required
-     What I changed (optional) [..............]  0 / 1000
+     Comment (optional)       [..............]  0 / 1000
      "Your rating, your note and your first name (Sam) will be shown publicly on the recipe page."
      [ Post: I cooked this ]       <- the only "I cooked this"; no tick box (R11)
         |
@@ -168,7 +168,7 @@ Read 4 weeks after Phase 1 ships:
 
 - At least 10 entries from at least 5 accounts that are not Adam's.
 - At least 1 recipe past the 3-entry threshold, with `aggregateRating` valid in the Rich Results Test.
-- At least 1 approved "what I changed" note.
+- At least 1 approved comment.
 - Zero spam or abusive notes published.
 - No recipe page shows an empty feedback box.
 
@@ -388,7 +388,7 @@ CODE PATHS                                                   USER FLOWS
   ├── [GAP] target unpublished at submit (409)               [+] Public page
   └── [GAP] mail failure does not fail the write               ├── [GAP] no entries: link line only
 [+] show_public_recipe (existing, changed)                     ├── [GAP] author only: block, held note shows stars only
-  ├── [GAP] four states render as specified                    ├── [GAP] 2 cooks: count, no stars, no aggregateRating
+  ├── [GAP] four states render as specified                    ├── [GAP] 2 cooks: count and row stars, no aggregateRating
   ├── [GAP] author entry never in count or average             ├── [GAP] 3 cooks: average and aggregateRating agree
   ├── [GAP] hidden entry leaves count; hidden note keeps stars └── [GAP] note text is escaped
   └── [GAP] aggregateRating absent at 2, present at 3        [+] Regression (existing behaviour)
@@ -415,7 +415,8 @@ Dispositions: all gaps accepted as required proof of approved behaviour.
 - **P1** `[P2] (confidence: 7/10) blueprints/public_bp.py:1023`: `show_public_recipe` gains one summary query and one notes query on every request. Both filter on the target recipe, so the partial unique index on active `(recipe_id, user_id)` rows starts with `recipe_id` and serves the public summary. "Approved notes newest first" has no bound in the design; the page should cap what it renders. The review proposed a cap of 20 notes; Adam set it to 50 on 2026-10-13 (decision R4). Scale: unknown, expected tens of entries per recipe at most.
 - No change to `/browse`, hubs or the home row: ratings are not shown on cards in Phase 1.
 
-Dispositions: P1 index accepted as required; the cap is 50 notes (decision R4).
+Dispositions: P1 index accepted as required. The original R4 cap was 50 notes;
+the v0.8.0 [Decided table](#build-spec-status-for-kan-356) supersedes it with 50 eligible cook rows.
 
 ### Failure modes
 
@@ -567,7 +568,7 @@ Proposed control (R11), at the bottom of the saved copy, under the method and no
 ```
 h3  Your feedback
     How did it turn out?        ( ) 1  ( ) 2  ( ) 3  ( ) 4  ( ) 5 stars     <- required
-    What I changed (optional)   [ textarea                    ]  0 / 1000
+    Comment (optional)          [ textarea                    ]  0 / 1000
     Your rating, your note and your first name (Sam) will be shown publicly on the recipe page.
     [ Post: I cooked this ]
 ```
@@ -607,10 +608,10 @@ Public page, what a reader sees:
 | No entries                                 | nothing         | none               | The "Add feedback" line only.                                                                       |
 | Author's entry only, note approved         | nothing         | From the author    | Author's stars and note. Then the "Add feedback" line.                                              |
 | Author's entry only, note held or rejected | nothing         | From the author    | Author's stars and the line from R10. Then the "Add feedback" line.                                 |
-| 1 or 2 cooks                               | Cooked by N     | Cooked by N people | Author's block if there is one, then approved notes. No stars, no average.                          |
-| 3 or more cooks                            | Cooked by N · ★ | Cooked by N people | The average line, the author's block if there is one, then approved notes newest first.             |
-| Cooks, but no approved note yet            | as above        | Cooked by N people | The count (and the average at 3 or more). No empty list, no "no notes yet".                         |
-| More than 50 approved notes (R4)           | as above        | Cooked by N people | The 50 newest, then one line: "Showing the 50 newest notes."                                        |
+| 1 or 2 cooks                               | Cooked by N     | Cooked by N people | Author's block if any, then cook rows with stars. No average.                                       |
+| 3 or more cooks                            | Cooked by N · ★ | Cooked by N people | The average, the author's block if any, then cook rows newest first.                                |
+| Cooks, but no approved comment yet         | as above        | Cooked by N people | Each eligible rating still has a row. Held or removed comments show their fixed notice.             |
+| More than 50 eligible cook rows            | as above        | Cooked by N people | The 50 newest, then "Showing the 50 newest cook ratings."                                           |
 | A cook's name is empty                     | as above        | as above           | "A cook" in place of the first name (decision R6).                                                  |
 | Summary query fails                        | nothing         | none               | The "Add feedback" line only. The recipe page renders as it does today (eng review, failure modes). |
 
@@ -707,7 +708,8 @@ The moderator sees the full name and email; nobody else does. "Approve" and "Hid
 
 - A `DESIGN.md` for the site: worth having, a separate piece of work.
 - Generated mockups: offered above, not produced.
-- Stars beside each cook's note: the approved design shows the average only.
+- Originally excluded: stars beside each cook's note. Adam's v0.8.0
+  [decision](#build-spec-status-for-kan-356) supersedes that exclusion.
 - Ratings on browse cards and hub pages, feedback shown on saved copies, replies, report-abuse, edit history: Phase 2 or 3, as already recorded.
 - The display-name settings page (task T9): after Phase 1, on its own ticket (Adam, 2026-10-13); it will need its own design pass because it changes the author line on every public recipe.
 - Changing the 24-hour wait or the saved-copy rule to shorten the journey: both are Adam's approved terms.
@@ -789,7 +791,7 @@ Finding: reviewer concerns in this document; P1 in Performance.
 State: approved. R3-8's wording was confirmed separately by decision R10.
 Proposed: the answers in "Answers to reviewer concerns" above, a cap of 20 notes shown and a cap of 500 characters per note.
 Actual answer: the three answers accepted, with both caps changed (Adam, 2026-10-13). He chose "Accept, but change the caps", then "1,000 characters" for the note, and wrote "also the 20 comment cap should be 50".
-Accepted scope: R3-4, R3-5 and R3-6 as written above. A note is at most 1,000 characters; a longer one is refused with 400. The public page renders the 50 newest approved notes, then one line, "Showing the 50 newest notes."; older notes are not reachable in Phase 1.
+Accepted scope: R3-4, R3-5 and R3-6 as written above. A comment is at most 1,000 characters; a longer one is refused with 400. The original approved-note cap was superseded for v0.8.0: the public page now shows the 50 newest eligible cook rows, then "Showing the 50 newest cook ratings." if older rows are omitted.
 
 ### R5: move the source resolver to a shared place
 
@@ -955,14 +957,14 @@ One place that says what the build may rely on. "Decided" means approved by Adam
 
 Terms used in this document (added 2026-10-29 so the build and QA read one feature, not two):
 
-| Term                            | What it is                                                                                                                                                                                                                  | Feedback? |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| Feedback entry                  | The one feature: "I cooked this" (the post button), required 1 to 5 stars, optional public note. Shown blog-style under the recipe. "Entry" is the whole post.                                                              | yes       |
-| Note, comment, "what I changed" | Three names for the same thing: the optional public text in an entry, at most 1,000 characters, moderated. The form label is "What I changed (optional)".                                                                   | yes       |
-| "Cooked by N"                   | The count of non-author entries, shown in the toolbar as "Cooked by N" and in the section heading as "Cooked by 1 person" / "Cooked by N people". Not a badge; there is no badge or award anywhere (design review, Pass 4). | yes       |
-| "From the author"               | The recipe author's own entry, in a plain panel, outside the count and average (R10).                                                                                                                                       | yes       |
-| "Chef's notes"                  | Existing panel on the public page with the recipe's own notes, written with the recipe. Unchanged by this feature.                                                                                                          | no        |
-| Pencil notes (`personalNotes`)  | Existing private notes on a saved copy in the app. Never public, never read or changed by this feature (R7).                                                                                                                | no        |
+| Term                           | What it is                                                                                                                                                                                                                  | Feedback? |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| Feedback entry                 | The one feature: "I cooked this" (the post button), required 1 to 5 stars, optional public note. Shown blog-style under the recipe. "Entry" is the whole post.                                                              | yes       |
+| Note, comment                  | The optional public text in an entry, at most 1,000 characters, moderated. The form label is "Comment (optional)".                                                                                                          | yes       |
+| "Cooked by N"                  | The count of non-author entries, shown in the toolbar as "Cooked by N" and in the section heading as "Cooked by 1 person" / "Cooked by N people". Not a badge; there is no badge or award anywhere (design review, Pass 4). | yes       |
+| "From the author"              | The recipe author's own entry, in a plain panel, outside the count and average (R10).                                                                                                                                       | yes       |
+| "Chef's notes"                 | Existing panel on the public page with the recipe's own notes, written with the recipe. Unchanged by this feature.                                                                                                          | no        |
+| Pencil notes (`personalNotes`) | Existing private notes on a saved copy in the app. Never public, never read or changed by this feature (R7).                                                                                                                | no        |
 
 Decided:
 
