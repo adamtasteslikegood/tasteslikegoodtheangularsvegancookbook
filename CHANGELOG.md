@@ -14,11 +14,11 @@ authenticated feedback reads now return `Cache-Control: private, no-store`
 on the owner and moderator endpoints (Backend #516, KAN-356). The cookbook UI
 and deployment configuration are unchanged.
 
-## [0.8.4-beta] - staging candidate, not deployed yet
+## [0.8.4-beta] - staging, 2026-12-11
 
-Prepared for one combined staging deploy as `staging-v0.8.4-beta`. This candidate
-pins Backend `dev` at `f1e87da7217c3ff2f4c6c5b50690029b79e152df`. The
-v0.8.0 production release will pin the Backend `main` promotion commit.
+Deployed to staging as `staging-v0.8.4-beta`. This candidate pinned Backend
+`dev` at `f1e87da7217c3ff2f4c6c5b50690029b79e152df`. The v0.8.0 production
+release will pin the Backend `main` promotion commit.
 
 - Moderators can look up a recipe by slug and hide an approved note or an
   active rating after reloading the page. The existing queues are unchanged.
