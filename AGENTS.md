@@ -15,8 +15,9 @@ cannot drift again. What remains here is the delta for non-Claude agents
 
 These sections describe Claude Code specifics and do not apply verbatim:
 
-- **gstack** — the `/browse`, `/ship`, `/review` … table in `CLAUDE.md` uses
-  Claude Code's unprefixed slash commands and `Skill` tool. Use the host-specific
+- **gstack** — the `/browse`, `/gstack-ship`, `/review` … table in `CLAUDE.md` uses
+  Claude Code's slash-command names (mostly unprefixed; `gstack-ship` is the
+  exception) and `Skill` tool. Use the host-specific
   install and skill-loading instructions below instead.
 - **Startup (agent sessions)** — `.mcp.json` auto-spawn is Claude Code behaviour.
   The PM daemon facts in that section (watcher singleton, "expect many
@@ -43,6 +44,11 @@ git clone --single-branch --depth 1 https://github.com/garrytan/gstack.git ~/.cl
 cd ~/.claude/skills/gstack && ./setup --host agy
 ./setup --status
 ```
+
+A bare setup links only gstack's Core-10 skills since v1.106.4.0. Add
+`--pack full` to either command to link the rest, which the routing below needs
+for `document-release`, `retro`, `design-consultation`, `design-review`,
+`context-save`, `context-restore` and `health`.
 
 ## Skill loading by harness
 
@@ -75,18 +81,36 @@ cd ~/.claude/skills/gstack && ./setup --host agy
 - **OpenCode:** Loads skills from `.opencode/skills/` and
   `~/.config/opencode/skills/`. Check `available_skills` in your system prompt
   and load the closest match with the `skill` tool.
+- **Capy (cloud threads):** the project Setup installs gstack on every machine
+  with upstream's Capy installer (checkout at `~/.local/share/gstack`), so do
+  not clone it again. Capy lists skills only from a repository's
+  `.agents/skills/` or `.claude/skills/`, Capy Drive, and plugins, so the gstack
+  skills are not in its skill list. Before a gstack workflow, read upstream's
+  Capy entrypoint in the checkout,
+  `~/.local/share/gstack/capy/skill/gstack/SKILL.md`, and follow it. It names
+  what to load for each workflow: `ship/DRIVER.md` for `/gstack-ship` and
+  `autoplan/DRIVER.md` for `/autoplan`, both in the checkout, and for the others
+  `~/.claude/skills/<name>/SKILL.md` (Claude models) or
+  `${CODEX_HOME:-$HOME/.codex}/skills/gstack-<name>/SKILL.md` (GPT models;
+  `gstack-ship` keeps its single prefix there,
+  `${CODEX_HOME:-$HOME/.codex}/skills/gstack-ship/`). Refresh and certify the
+  checkout first, from the repository directory, with
+  `GSTACK_CAPY_ROOT="$HOME/.local/share/gstack" bash "$HOME/.local/share/gstack/capy/skill/gstack/scripts/install.sh" --for <skill>`.
+  The bootstrapper prints `GSTACK_LAUNCH_FILE`; because each Capy Bash call
+  starts a fresh shell, source that file in every call that runs a gstack
+  command (`docs/capy-install.md` in the checkout).
 
 ## Skill routing
 
 When the user's request matches an available skill, load it as your FIRST action
-(`view_file` on its `SKILL.md` in Antigravity, `read_file` in Gemini CLI, or the
-`skill` tool in OpenCode). Do NOT answer directly, do NOT use other tools first.
-The skill has specialized workflows that produce better results than an ad-hoc
-answer.
+(`view_file` on its `SKILL.md` in Antigravity, `read_file` in Gemini CLI, the
+`skill` tool in OpenCode, or a file read of its `SKILL.md` in Capy; for a gstack
+skill, Capy reads the entrypoint named above first and then the file it points
+to). Do NOT answer directly, do NOT use other tools first. The skill has
+specialized workflows that produce better results than an ad-hoc answer.
 
 - Product ideas, "is this worth building", brainstorming → `office-hours` (`/gstack-office-hours`)
-- Bugs, errors, "why is this broken", 500 errors → `investigate` (`/gstack-investigate`)
-- Ship, deploy, push, create PR → `ship` (`/gstack-ship`)
+- Ship, deploy, push, create PR → `gstack-ship` (`/gstack-ship`)
 - QA, test the site, find bugs → `qa` (`/gstack-qa`)
 - Code review, check my diff → `review` (`/gstack-review`)
 - Update docs after shipping → `document-release` (`/gstack-document-release`)
