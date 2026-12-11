@@ -6,6 +6,22 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.8.4-beta] - staging candidate, not deployed yet
+
+Prepared for one combined staging deploy as `staging-v0.8.4-beta`. This candidate
+pins Backend `dev` at `f1e87da7217c3ff2f4c6c5b50690029b79e152df`. The
+v0.8.0 production release will pin the Backend `main` promotion commit.
+
+- Moderators can look up a recipe by slug and hide an approved note or an
+  active rating after reloading the page. The existing queues are unchanged.
+  Rejected note text is not displayed in lookup results (Backend #512, KAN-356).
+- Invalid OAuth cancellation state returns JSON 400 without clearing the
+  pending sign-in session (Backend #513, KAN-356).
+- Posting a feedback note reads the cook's current trust before deciding
+  whether to publish or hold the note (Backend #514, KAN-356).
+- The Backend pin includes the retirement of the Claude review, Gemini review,
+  and scheduled Gemini triage workflows (Backend #515, ADA-30).
+
 ## [0.8.3-beta] - staging candidate, not deployed yet
 
 Prepared for staging as tag `staging-v0.8.3-beta`: the release candidate for v0.8.0. It is not
