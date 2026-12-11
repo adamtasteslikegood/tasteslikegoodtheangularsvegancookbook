@@ -6,9 +6,26 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
-## [0.8.5-beta] - staging candidate, not deployed yet
+## [0.8.6-beta] - staging candidate, not deployed yet
 
-Prepared for staging as `staging-v0.8.5-beta`, with Backend `dev` pinned to
+Prepared for staging as `staging-v0.8.6-beta`, with Backend `dev` pinned to
+`73c8fad65d5df1ca45eeb93dc71ba036366019fb`.
+
+- Public recipes show each eligible cook's stars, first name and month, even
+  without a comment. Held or removed comments show a short notice instead of
+  their text. Hiding a whole review removes its rating and row. The 50 newest
+  cook ratings are shown; the average still starts at three cooks (KAN-356).
+- The feedback form now labels the optional text field “Comment (optional)”.
+- Cookbook dependency updates: Angular 22.3.2, ioredis 6.1.1, Vite 8.4.2,
+  google-auth-library 11.4.0, Secret Manager 8.1.0, globals 17.15.0, css-what
+  8.1.0, and the lint group (`@typescript-eslint/eslint-plugin` 8.75.0 and
+  Prettier 3.10.2).
+- Backend build and CI updates: Black 26.12.0, the uv export image 0.13.14,
+  and setup-uv v10.4.2.
+
+## [0.8.5-beta] - staging, 2026-12-11
+
+Deployed to staging as `staging-v0.8.5-beta`, with Backend `dev` pinned to
 `6b6fb36aa7eaddb5d65ecda46843dd031682636e`. Compared with `staging-v0.8.4-beta`,
 authenticated feedback reads now return `Cache-Control: private, no-store`
 on the owner and moderator endpoints (Backend #516, KAN-356). The cookbook UI
