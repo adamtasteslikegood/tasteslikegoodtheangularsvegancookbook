@@ -22,8 +22,81 @@ SPRITE_NAME="${SPRITE_NAME:-spawn-sprite-hermes222}"
 # only the Backend clone, at the path the shared DB records for that source.
 SPRITE_SCRIPT="${SPRITE_SCRIPT:-/home/sprite/.hermes/scripts/gbrain-remote-run.sh}"
 EMBED_MAX_USD="${EMBED_MAX_USD:-1}"
+# A cold sprite can take minutes to boot (1.5 to 3.5 min seen in Nov-Dec 2026),
+# but the exec API gives up after 30s with a 503. wake_sprite probes until then.
+SPRITE_WAKE_MAX_SECS="${SPRITE_WAKE_MAX_SECS:-420}"
+SPRITE_WAKE_INTERVAL="${SPRITE_WAKE_INTERVAL:-20}"
 
 log() { echo "[gbrain-maintenance] $(date -u +%FT%TZ) $*"; }
+
+# Wakes the sprite with a no-op command (`true`) and retries while it is still
+# booting. Unlike the real run below, this probe is safe to retry: it changes
+# nothing, and a 503 means the exec API never started a process. Only a 503,
+# another 5xx, a 429 or a network failure is retried; any other status (a bad
+# token's 401/403, a wrong SPRITE_NAME's 404) returns 1 at once so the
+# fallback is not held up. Also returns 1 if the sprite is still not up after
+# SPRITE_WAKE_MAX_SECS.
+wake_sprite() {
+  local start now tries=0 code left probe_max nap
+  # errexit is off in here (the caller uses `wake_sprite || return 1`), so a
+  # non-numeric value would break the deadline test or sleep without stopping
+  # the loop. Refuse bad values before the first probe. A zero max means one
+  # probe; the interval must be at least 1s so a fast 503 cannot spin.
+  # A leading zero is refused too: Bash arithmetic would read 08 as bad octal.
+  case "$SPRITE_WAKE_MAX_SECS" in
+    '' | *[!0-9]* | 0[0-9]*)
+      log "ERROR: SPRITE_WAKE_MAX_SECS (${SPRITE_WAKE_MAX_SECS}) must be a whole number of seconds from 0 to 86400"
+      return 1
+      ;;
+  esac
+  if [ "${#SPRITE_WAKE_MAX_SECS}" -gt 5 ] || { [ "${#SPRITE_WAKE_MAX_SECS}" -eq 5 ] && [[ "$SPRITE_WAKE_MAX_SECS" > 86400 ]]; }; then
+    log "ERROR: SPRITE_WAKE_MAX_SECS (${SPRITE_WAKE_MAX_SECS}) must be at most 86400"
+    return 1
+  fi
+  case "$SPRITE_WAKE_INTERVAL" in
+    '' | *[!0-9]* | 0 | 0*)
+      log "ERROR: SPRITE_WAKE_INTERVAL (${SPRITE_WAKE_INTERVAL}) must be a whole number of seconds from 1 to 3600"
+      return 1
+      ;;
+  esac
+  if [ "${#SPRITE_WAKE_INTERVAL}" -gt 4 ] || { [ "${#SPRITE_WAKE_INTERVAL}" -eq 4 ] && [[ "$SPRITE_WAKE_INTERVAL" > 3600 ]]; }; then
+    log "ERROR: SPRITE_WAKE_INTERVAL (${SPRITE_WAKE_INTERVAL}) must be at most 3600"
+    return 1
+  fi
+  start=$(date +%s)
+  while :; do
+    tries=$((tries + 1))
+    # Keep SPRITE_WAKE_MAX_SECS a hard bound: no probe outlives the deadline
+    # (each gets at most 60s, and at least 1s so a zero budget still probes once).
+    left=$((SPRITE_WAKE_MAX_SECS - ($(date +%s) - start)))
+    probe_max=$((left < 60 ? left : 60))
+    [ "$probe_max" -ge 1 ] || probe_max=1
+    code=$(curl -sS --max-time "$probe_max" -o /dev/null -w '%{http_code}' \
+      -G -X POST -H "Authorization: Bearer ${SPRITES_TOKEN}" \
+      --data-urlencode "cmd=true" \
+      "https://api.sprites.dev/v1/sprites/${SPRITE_NAME}/exec") || code=000
+    case "$code" in
+      2??)
+        log "sprite awake after ${tries} probe(s), $(($(date +%s) - start))s"
+        return 0
+        ;;
+      000 | 429 | 5??) ;;
+      *)
+        log "ERROR: wake probe got HTTP ${code}; not retrying (check SPRITES_TOKEN and SPRITE_NAME)"
+        return 1
+        ;;
+    esac
+    now=$(date +%s)
+    if [ $((now - start)) -ge "$SPRITE_WAKE_MAX_SECS" ]; then
+      log "ERROR: sprite still not awake after ${tries} probe(s), $((now - start))s (last HTTP ${code})"
+      return 1
+    fi
+    left=$((SPRITE_WAKE_MAX_SECS - (now - start)))
+    nap=$((SPRITE_WAKE_INTERVAL < left ? SPRITE_WAKE_INTERVAL : left))
+    log "sprite not ready yet (probe ${tries}, HTTP ${code}); retrying in ${nap}s"
+    sleep "$nap"
+  done
+}
 
 # Returns 0 when the sprite run succeeded, 1 when it never started or finished
 # with a failure (the fallback is safe), and 2 when it started but its outcome
@@ -34,9 +107,10 @@ run_on_sprite() {
     log "ERROR: SPRITES_TOKEN is not set (Railway service variable)"
     return 1
   fi
+  wake_sprite || return 1
   local out rc="" curl_rc=0
   out=$(mktemp)
-  log "waking ${SPRITE_NAME} and running ${SPRITE_SCRIPT}"
+  log "running ${SPRITE_SCRIPT} on ${SPRITE_NAME}"
   # The response body is the command's framed output and exit code (decoded
   # below); the wrapper's last output line is EXIT=<n> as a second check.
   # No --retry: the POST starts a run, so a retry after a dropped connection
