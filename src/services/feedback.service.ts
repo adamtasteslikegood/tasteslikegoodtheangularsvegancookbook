@@ -79,6 +79,11 @@ export interface ModerationLists {
   hidden_and_deleted: ModerationRow[];
 }
 
+export interface ModerationLookup {
+  entries: ModerationRow[];
+  next_before: number | null;
+}
+
 /** The one key the `?feedback=` intent lives under while the cook is at Google (R15). */
 export const FEEDBACK_INTENT_KEY = 'tlg.feedbackIntent';
 
@@ -281,6 +286,29 @@ export class FeedbackService {
       if (res.status === 401 || res.status === 403) return { kind: 'refused' };
       const body = res.ok ? await readJson(res) : null;
       return body ? { kind: 'ok', lists: body as unknown as ModerationLists } : { kind: 'error' };
+    } catch {
+      return { kind: 'error' };
+    }
+  }
+
+  async moderationLookup(
+    slug: string,
+    before: number | null
+  ): Promise<{ kind: 'ok'; page: ModerationLookup } | { kind: 'refused' } | { kind: 'error' }> {
+    const query = new URLSearchParams({ slug });
+    if (before !== null) query.set('before', String(before));
+    try {
+      const res = await fetch(`/api/feedback/moderation/lookup?${query}`, {
+        credentials: 'include',
+        signal: AbortSignal.timeout(LOAD_TIMEOUT_MS),
+      });
+      if (res.status === 401 || res.status === 403) return { kind: 'refused' };
+      const body = res.ok ? await readJson(res) : null;
+      return body &&
+        Array.isArray(body['entries']) &&
+        (body['next_before'] === null || typeof body['next_before'] === 'number')
+        ? { kind: 'ok', page: body as unknown as ModerationLookup }
+        : { kind: 'error' };
     } catch {
       return { kind: 'error' };
     }

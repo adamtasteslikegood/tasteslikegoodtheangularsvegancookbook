@@ -229,6 +229,23 @@ describe('FeedbackService', () => {
     expect(await service().moderationLists()).toEqual({ kind: 'error' });
   });
 
+  it('encodes the recipe slug and page cursor and handles denied lookup access', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const page = { entries: [{ id: 3 }], next_before: 3 };
+    fetchMock.mockResolvedValueOnce(response(200, page));
+    const feedback = service();
+    expect(await feedback.moderationLookup('a&b', 4)).toEqual({ kind: 'ok', page });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/feedback/moderation/lookup?slug=a%26b&before=4',
+      expect.objectContaining({ credentials: 'include' })
+    );
+    fetchMock.mockResolvedValueOnce(response(403, {}));
+    expect(await feedback.moderationLookup('a-b', null)).toEqual({ kind: 'refused' });
+    fetchMock.mockResolvedValueOnce(response(200, {}));
+    expect(await feedback.moderationLookup('a-b', null)).toEqual({ kind: 'error' });
+  });
+
   it('returns the updated row after a moderation action, or the server’s message', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
