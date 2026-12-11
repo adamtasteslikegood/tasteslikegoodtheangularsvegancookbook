@@ -176,6 +176,20 @@ describe('recipeWithServerIdentity (KAN-265/KAN-289)', () => {
     });
   });
 
+  it('clears a legacy self-source when the server clears the owned slug', () => {
+    const response = { slug: null, is_public: false };
+    const selfLinked = { ...recipe, sourceSlug: recipe.slug, is_public: true };
+    expect(recipeWithServerIdentity(selfLinked, response)).toMatchObject({
+      slug: undefined,
+      sourceSlug: undefined,
+      is_public: false,
+    });
+    expect(
+      recipeWithServerIdentity({ ...selfLinked, sourceRecipeId: 'source-uuid' }, response)
+        .sourceSlug
+    ).toBe(recipe.slug);
+  });
+
   it('clears a stale source id when the server returns null', () => {
     expect(
       recipeWithServerIdentity(

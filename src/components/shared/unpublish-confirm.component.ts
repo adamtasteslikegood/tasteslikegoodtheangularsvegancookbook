@@ -31,6 +31,7 @@ import { DialogFocusDirective } from './dialog-focus.directive';
         role="dialog"
         aria-modal="true"
         aria-labelledby="unpublish-title"
+        [attr.aria-busy]="checkingPublication() ? 'true' : null"
         appDialogFocus
         tabindex="-1"
       >
@@ -74,7 +75,7 @@ import { DialogFocusDirective } from './dialog-focus.directive';
           <button
             type="button"
             (click)="confirmed.emit()"
-            [disabled]="!acknowledged()"
+            [disabled]="!acknowledged() || checkingPublication()"
             class="flex-1 py-3 bg-red-600 text-white font-bold rounded-xl hover:bg-red-700 shadow-lg shadow-red-600/20 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Unpublish
@@ -86,6 +87,7 @@ import { DialogFocusDirective } from './dialog-focus.directive';
 })
 export class UnpublishConfirmComponent {
   readonly recipe = input.required<Recipe>();
+  readonly checkingPublication = input(false);
   readonly confirmed = output<void>();
   readonly cancelled = output<void>();
   /** Fresh per dialog: the component is created by an @if each time it opens. */

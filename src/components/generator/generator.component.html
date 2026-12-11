@@ -186,20 +186,16 @@
                     class="text-[10px] font-bold uppercase text-stone-400"
                     >Public</span
                   >
-                  <!-- KAN-139: greyed while the initial server sync is pending
-                       and for copies saved from a public recipe; unavailable
-                       when the recipe is canonical (server-locked).
-                       GH #3255 (KAN-143): aria-disabled, not disabled — a
-                       disabled button takes no focus and shows no reliable
-                       tooltip, so the `title` explaining *why* could never
-                       reach the user. togglePublic() refuses the change and
-                       toasts the reason instead. -->
                   <button
                     type="button"
                     role="switch"
                     [attr.aria-checked]="r.is_public"
                     aria-labelledby="public-toggle-label"
-                    (click)="togglePublic(r)"
+                    (click)="requestPublishToggle(r)"
+                    [disabled]="publicationStatus() !== 'ready' || publishing()"
+                    [attr.aria-busy]="
+                      publicationStatus() === 'pending' || publishing() ? 'true' : null
+                    "
                     [attr.aria-disabled]="
                       publishToggleKind(r) === 'locked' ||
                       publishToggleKind(r) === 'manual' ||
@@ -224,6 +220,24 @@
                     ></span>
                   </button>
                 </div>
+                @if (publicationStatus() === 'pending') {
+                  <span role="status" class="text-xs text-stone-600"
+                    >Checking publication status…</span
+                  >
+                } @else if (publicationStatus() === 'failed') {
+                  <span role="status" class="text-xs text-stone-600"
+                    >Could not verify publication status.</span
+                  >
+                  <button
+                    type="button"
+                    (click)="refreshPublication()"
+                    class="text-xs font-semibold underline"
+                  >
+                    Retry
+                  </button>
+                } @else if (publicationNotice(r)) {
+                  <span class="text-xs text-stone-600">{{ publicationNotice(r) }}</span>
+                }
               } @else if (isSaved()) {
                 <button
                   type="button"
@@ -247,7 +261,7 @@
                   [class.hover:text-stone-700]="linkKind === 'source'"
                   [class.italic]="linkKind === 'source'"
                   [title]="
-                    linkKind === 'source'
+                    linkKind === 'source' && r.origin !== 'manual'
                       ? 'This recipe was saved from a public recipe — opens the original: /r/' +
                         publicSlugOf(r)
                       : 'View public page: /r/' + publicSlugOf(r)
@@ -442,6 +456,7 @@
 @if (unpublishCandidate(); as candidate) {
   <app-unpublish-confirm
     [recipe]="candidate"
+    [checkingPublication]="publicationStatus() === 'pending'"
     (confirmed)="confirmUnpublish()"
     (cancelled)="cancelUnpublish()"
   />
