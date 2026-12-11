@@ -245,4 +245,3 @@ Report the before/after score, every FAIL check and any actions taken.
 
 This keeps the agent job lightweight: it only acts when doctor says
 something is wrong.
-

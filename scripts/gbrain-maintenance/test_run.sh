@@ -120,4 +120,3 @@ if grep -qx -- '-X' <<<"$argv" && [ "$(grep -A1 -x -- '-X' <<<"$argv" | tail -1)
 else echo "FAIL -X POST missing"; fail=1; fi
 
 exit "$fail"
-
