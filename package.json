@@ -40,7 +40,7 @@
     "@angular/forms": "22.3.2",
     "@angular/platform-browser": "22.3.2",
     "@angular/router": "22.3.2",
-    "@google-cloud/secret-manager": "^8.0.0",
+    "@google-cloud/secret-manager": "^8.1.0",
     "autoprefixer": "^10.7.1",
     "compression": "^1.8.2",
     "dd-trace": "^6.27.0",
