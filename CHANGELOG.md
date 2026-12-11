@@ -6,6 +6,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.8.5-beta] - staging candidate, not deployed yet
+
+Prepared for staging as `staging-v0.8.5-beta`, with Backend `dev` pinned to
+`6b6fb36aa7eaddb5d65ecda46843dd031682636e`. Compared with `staging-v0.8.4-beta`,
+authenticated feedback reads now return `Cache-Control: private, no-store`
+on the owner and moderator endpoints (Backend #516, KAN-356). The cookbook UI
+and deployment configuration are unchanged.
+
 ## [0.8.4-beta] - staging candidate, not deployed yet
 
 Prepared for one combined staging deploy as `staging-v0.8.4-beta`. This candidate
