@@ -318,7 +318,7 @@ const STAR_CHOICES = [1, 2, 3, 4, 5] as const;
       </section>
     }
 
-    @if (confirmingDelete()) {
+    @if (showDeleteConfirmation()) {
       <div class="fixed inset-0 z-[60] flex items-center justify-center p-4">
         <button
           type="button"
@@ -401,11 +401,23 @@ export class RecipeFeedbackComponent {
     return isSignedIn(user) ? user?.id : null;
   });
   readonly signedIn = computed(() => this.signedInAccount() != null);
-  readonly isAuthor = computed(() => this.state()?.role === 'author');
+  private readonly viewKey = computed(() =>
+    JSON.stringify([
+      this.recipeId(),
+      this.targetId(),
+      this.signedInAccount(),
+      this.auth.sessionGeneration(),
+    ])
+  );
+  private readonly shownFor = signal<string | null>(null);
+  private readonly currentView = computed(() => this.shownFor() === this.viewKey());
+  readonly isAuthor = computed(() => this.currentView() && this.state()?.role === 'author');
+  readonly showDeleteConfirmation = computed(() => this.currentView() && this.confirmingDelete());
 
   readonly view = computed<FeedbackView>(() => {
     const target = this.targetId();
     if (!target) return 'hidden';
+    if (!this.currentView()) return this.signedIn() ? 'loading' : 'hidden';
     if (!this.signedIn()) {
       // Only a saved copy offers sign-in; a guest has no published recipe of its own.
       return this.recipe().sourceRecipeId ? 'guest' : 'hidden';
@@ -447,10 +459,9 @@ export class RecipeFeedbackComponent {
   constructor() {
     inject(DestroyRef).onDestroy(() => this.viewEpoch++);
     effect(() => {
+      this.viewKey();
       const target = this.targetId();
-      this.recipeId();
       const account = this.signedInAccount();
-      this.auth.sessionGeneration();
       untracked(() => this.resetFor(target, account != null));
     });
   }
@@ -471,6 +482,7 @@ export class RecipeFeedbackComponent {
     this.stars.set(null);
     this.note.set('');
     this.confirmingDelete.set(false);
+    this.shownFor.set(this.viewKey());
     if (target && signedIn) void this.load(target);
   }
 
@@ -510,10 +522,11 @@ export class RecipeFeedbackComponent {
 
   retryLoad() {
     const target = this.targetId();
-    if (target && this.signedIn()) void this.load(target);
+    if (target && this.signedIn() && this.currentView()) void this.load(target);
   }
 
   signIn() {
+    if (!this.currentView()) return;
     const recipe = this.recipe();
     const slug = recipe.sourceSlug;
     const targetId = this.targetId();
@@ -528,7 +541,7 @@ export class RecipeFeedbackComponent {
   async post() {
     const target = this.targetId();
     const stars = this.stars();
-    if (!target || !this.signedIn() || this.sending()) return;
+    if (!target || !this.signedIn() || !this.currentView() || this.sending()) return;
     if (!stars) {
       this.showError('Choose how many stars, from 1 to 5.');
       return;
@@ -579,7 +592,7 @@ export class RecipeFeedbackComponent {
 
   async confirmDelete() {
     const target = this.targetId();
-    if (!target || !this.signedIn() || this.deleting()) return;
+    if (!target || !this.signedIn() || !this.currentView() || this.deleting()) return;
     const isCurrent = this.viewFence(target);
     this.deleting.set(true);
     try {
@@ -615,15 +628,8 @@ export class RecipeFeedbackComponent {
 
   private viewFence(target: string | null): () => boolean {
     const epoch = this.viewEpoch;
-    const recipe = this.recipeId();
-    const account = this.signedInAccount();
-    const generation = this.auth.sessionGeneration();
-    return () =>
-      epoch === this.viewEpoch &&
-      recipe === this.recipeId() &&
-      target === this.targetId() &&
-      account === this.signedInAccount() &&
-      generation === this.auth.sessionGeneration();
+    const view = this.viewKey();
+    return () => epoch === this.viewEpoch && view === this.viewKey() && target === this.targetId();
   }
 
   private requireSignIn() {

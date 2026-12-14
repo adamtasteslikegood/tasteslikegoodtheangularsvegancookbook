@@ -33,6 +33,7 @@ describe('SsrEntryService feedback flow', () => {
     signedIn: boolean;
     savedRecipes?: unknown[];
     login?: ReturnType<typeof vi.fn>;
+    firstSyncSettled?: Promise<void>;
   }) => {
     const toastShow = vi.fn();
     const navigate = vi.fn().mockResolvedValue(true);
@@ -55,7 +56,10 @@ describe('SsrEntryService feedback flow', () => {
         },
         {
           provide: PersistenceService,
-          useValue: { saveRecipeDetailed, firstSyncSettled: Promise.resolve() },
+          useValue: {
+            saveRecipeDetailed,
+            firstSyncSettled: opts.firstSyncSettled ?? Promise.resolve(),
+          },
         },
         { provide: ToastService, useValue: { show: toastShow } },
         { provide: Router, useValue: { navigate } },
@@ -171,6 +175,21 @@ describe('SsrEntryService feedback flow', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('uses the stored slug to open an existing copy without a public fetch', async () => {
+    store.set('tlg.feedbackIntent', '{"feedback":"older-name"}');
+    const { service, navigate } = setup({
+      signedIn: true,
+      savedRecipes: [{ id: 'copy-1', sourceRecipeId: 'pub-1', sourceSlug: 'older-name' }],
+    });
+
+    await service.handleAuth();
+
+    expect(fetch).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(['/recipe', 'copy-1'], {
+      fragment: 'feedback',
+    });
+  });
+
   it('returns to the source-ID-only copy once without saving another copy', async () => {
     store.set('tlg.feedbackIntent', '{"version":1,"recipeId":"copy-1","targetId":"pub-1"}');
     const { service, navigate, saveRecipeDetailed } = setup({
@@ -189,7 +208,6 @@ describe('SsrEntryService feedback flow', () => {
 
   it.each([
     '{"version":1,"recipeId":"../elsewhere","targetId":"pub-1"}',
-    '{"version":1,"recipeId":"some-other-copy","targetId":"pub-1"}',
     '{"version":1,"recipeId":"copy-1","targetId":"wrong-target"}',
     '{"version":2,"recipeId":"copy-1","targetId":"pub-1"}',
   ])('consumes an invalid or mismatched copy intent without navigating: %s', async (intent) => {
@@ -204,6 +222,43 @@ describe('SsrEntryService feedback flow', () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(saveRecipeDetailed).not.toHaveBeenCalled();
     expect(store.has('tlg.feedbackIntent')).toBe(false);
+  });
+
+  it('returns to the only matching copy when sign-in hydration changes its ID', async () => {
+    store.set('tlg.feedbackIntent', '{"version":1,"recipeId":"guest-copy","targetId":"pub-1"}');
+    let finishSync!: () => void;
+    const savedRecipes = [{ id: 'guest-copy', sourceRecipeId: 'pub-1' }];
+    const { service, navigate, saveRecipeDetailed } = setup({
+      signedIn: true,
+      savedRecipes,
+      firstSyncSettled: new Promise((resolve) => (finishSync = resolve)),
+    });
+
+    const returning = service.handleAuth();
+    await Promise.resolve();
+    savedRecipes[0] = { id: 'synced-copy', sourceRecipeId: 'pub-1' };
+    finishSync();
+    await returning;
+
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(['/recipe', 'synced-copy'], {
+      fragment: 'feedback',
+    });
+    expect(saveRecipeDetailed).not.toHaveBeenCalled();
+  });
+
+  it('does not pick an arbitrary copy when the old ID is gone and the source has multiple copies', async () => {
+    store.set('tlg.feedbackIntent', '{"version":1,"recipeId":"guest-copy","targetId":"pub-1"}');
+    const { service, navigate } = setup({
+      signedIn: true,
+      savedRecipes: [
+        { id: 'copy-1', sourceRecipeId: 'pub-1' },
+        { id: 'copy-2', sourceRecipeId: 'pub-1' },
+      ],
+    });
+
+    await service.handleAuth();
+
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   // E2 + R8: cancelled at Google. Save as a guest and offer sign-in once more.

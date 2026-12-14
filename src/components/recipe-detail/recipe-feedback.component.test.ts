@@ -185,6 +185,7 @@ describe('RecipeFeedbackComponent requests (KAN-356)', () => {
     const comp = runInInjectionContext(injector, () => new RecipeFeedbackComponent());
     const recipe = signal(recipeFor('pub-a'));
     Object.defineProperty(comp, 'recipe', { value: recipe });
+    comp.resetFor(null, false);
     return { comp, recipe, login, user, sessionGeneration };
   };
 
@@ -266,6 +267,32 @@ describe('RecipeFeedbackComponent requests (KAN-356)', () => {
       expect(comp.confirmingDelete()).toBe(true);
       expect(comp.note()).toBe('Current draft');
       expect(load).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['account', 'session generation'])(
+    'hides the old entry and delete dialog as soon as the %s changes',
+    async (change) => {
+      const post = vi.fn().mockResolvedValue({ kind: 'error' });
+      const remove = vi.fn().mockResolvedValue({ kind: 'error' });
+      const { comp, user, sessionGeneration } = create({ post, remove });
+      comp.state.set(state({ entry: entry({ id: 12 }), role: 'author' }));
+      comp.stars.set(4);
+      comp.note.set('Prior draft');
+      comp.confirmingDelete.set(true);
+      expect(comp.view()).toBe('entry');
+      expect(comp.isAuthor()).toBe(true);
+
+      if (change === 'account') user.update((u) => ({ ...u!, id: 'u-2' }));
+      else sessionGeneration.update((n) => n + 1);
+
+      expect(comp.view()).toBe('loading');
+      expect(comp.showDeleteConfirmation()).toBe(false);
+      expect(comp.isAuthor()).toBe(false);
+      await comp.post();
+      await comp.confirmDelete();
+      expect(post).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
     }
   );
 
@@ -363,7 +390,10 @@ describe('RecipeFeedbackComponent requests (KAN-356)', () => {
   it.each([false, true])('offers Google sign-in on 401 (author: %s)', async (author) => {
     const login = vi.fn().mockResolvedValue(undefined);
     const { comp, recipe, user } = create({ load: async () => ({ kind: 'signed-out' }) }, login);
-    if (author) recipe.set({ id: 'pub-a', is_public: true } as Recipe);
+    if (author) {
+      recipe.set({ id: 'pub-a', is_public: true } as Recipe);
+      comp.resetFor(null, false);
+    }
     comp.retryLoad();
     await settle();
 

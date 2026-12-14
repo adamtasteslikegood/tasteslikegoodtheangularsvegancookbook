@@ -251,9 +251,11 @@ export class SsrEntryService {
       generation !== this.auth.sessionGeneration()
     )
       return;
-    const recipe = current?.savedRecipes?.find(
-      (r) => r.id === intent.recipeId && feedbackTargetId(r) === intent.targetId
-    );
+    const saved = current?.savedRecipes ?? [];
+    const exact = saved.find((r) => r.id === intent.recipeId);
+    if (exact && feedbackTargetId(exact) !== intent.targetId) return;
+    const candidates = exact ? [exact] : saved.filter((r) => r.sourceRecipeId === intent.targetId);
+    const recipe = candidates.length === 1 ? candidates[0] : null;
     if (recipe) await this.router?.navigate(['/recipe', recipe.id], { fragment: 'feedback' });
   }
 
