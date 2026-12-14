@@ -7,6 +7,11 @@ import { PersistenceService } from '../../services/persistence.service';
 import { GeminiService } from '../../services/gemini.service';
 import { RecipeStateService } from '../../services/recipe-state.service';
 import { ModalService } from '../../services/modal.service';
+import {
+  DELETE_CHECK_TIMEOUT_MS,
+  FeedbackService,
+  isSignedIn,
+} from '../../services/feedback.service';
 import { exportableRecipe, hasEverBeenPublished } from '../../utils/recipe-row';
 import type { Recipe } from '../../recipe.types';
 import { DialogFocusDirective } from '../shared/dialog-focus.directive';
@@ -31,6 +36,15 @@ import {
  * 'bin'       — never published: the ordinary recycle-bin confirmation.
  */
 export type DeleteMode = 'published' | 'retiring' | 'bin';
+
+type FeedbackCheck =
+  { kind: 'idle' | 'checking' | 'error' | 'signed-out' } | { kind: 'entry'; id: number };
+
+interface RecipeDeleteDialog {
+  recipe: Recipe;
+  accountId: string | undefined;
+  generation: number;
+}
 
 export function deleteModeFor(recipe: Recipe): DeleteMode {
   if (recipe.is_public) return 'published';
@@ -87,6 +101,7 @@ export class KitchenComponent {
   private readonly recipeState = inject(RecipeStateService);
   private readonly geminiService = inject(GeminiService);
   readonly modalService = inject(ModalService);
+  private readonly feedbackService = inject(FeedbackService);
 
   /**
    * KAN-243: the tile `src`. `ai_image_url` is the canonical URL, so after a
@@ -247,8 +262,12 @@ export class KitchenComponent {
 
   activeCookbookId = signal<string | null>(null);
   showRecycleBin = signal(false);
-  showDeleteConfirmation = signal(false);
-  recipeToDelete = signal<Recipe | null>(null);
+  private readonly deleteDialog = signal<RecipeDeleteDialog | null>(null);
+  readonly recipeToDelete = computed(() => {
+    const dialog = this.deleteDialog();
+    return dialog && this.isCurrentDeleteDialog(dialog) ? dialog.recipe : null;
+  });
+  readonly showDeleteConfirmation = computed(() => this.recipeToDelete() !== null);
   deleteMode = computed<DeleteMode | null>(() => {
     const r = this.recipeToDelete();
     return r ? deleteModeFor(r) : null;
@@ -261,9 +280,34 @@ export class KitchenComponent {
   deleteInFlight = signal(false);
   /** Why the last delete attempt was refused; shown inside the dialog. */
   deleteError = signal<string | null>(null);
+  private readonly feedbackCheck = signal<FeedbackCheck>({ kind: 'idle' });
+  readonly deleteFeedbackToo = signal(false);
+  readonly deleteFeedbackChecking = computed(() => this.feedbackCheck().kind === 'checking');
+  readonly deleteFeedbackCheckFailed = computed(() => this.feedbackCheck().kind === 'error');
+  readonly deleteFeedbackTarget = computed(() =>
+    this.feedbackCheck().kind === 'entry' ? (this.recipeToDelete()?.sourceRecipeId ?? null) : null
+  );
+  private readonly jointDeleteIssue = signal<'sign-in' | 'feedback-changed' | 'unconfirmed' | null>(
+    null
+  );
+  readonly deleteSignInRequired = computed(
+    () => this.feedbackCheck().kind === 'signed-out' || this.jointDeleteIssue() === 'sign-in'
+  );
+  readonly deleteFeedbackChanged = computed(() => this.jointDeleteIssue() === 'feedback-changed');
+  readonly deleteUnconfirmed = computed(() => this.jointDeleteIssue() === 'unconfirmed');
+  readonly recheckingDeletedCopy = signal(false);
   canConfirmDelete = computed(() => {
     const r = this.recipeToDelete();
-    if (!r || this.deleteInFlight()) return false;
+    if (
+      !r ||
+      this.deleteInFlight() ||
+      this.recheckingDeletedCopy() ||
+      this.deleteFeedbackChecking() ||
+      this.deleteFeedbackChanged() ||
+      this.deleteSignInRequired()
+    ) {
+      return false;
+    }
     switch (this.deleteMode()) {
       case 'bin':
         return true;
@@ -396,24 +440,135 @@ export class KitchenComponent {
     event.stopPropagation();
     // KAN-139: canonical recipes are server-locked (DELETE returns 400);
     // the template disables the button — this backstops it.
-    if (recipe.is_canonical) return;
-    this.recipeToDelete.set(recipe);
+    if (recipe.is_canonical || this.deleteInFlight() || this.recheckingDeletedCopy()) return;
+    this.openDeleteDialog(recipe);
+  }
+
+  private openDeleteDialog(recipe: Recipe) {
+    const dialog: RecipeDeleteDialog = {
+      recipe,
+      accountId: this.authService.currentUser()?.id,
+      generation: this.authService.sessionGeneration(),
+    };
+    this.deleteDialog.set(dialog);
     this.deleteConfirmationTyped.set('');
     this.deleteError.set(null);
-    this.showDeleteConfirmation.set(true);
+    this.feedbackCheck.set({ kind: 'idle' });
+    this.deleteFeedbackToo.set(false);
+    this.jointDeleteIssue.set(null);
+    return this.checkFeedbackForDelete(dialog);
+  }
+
+  private isCurrentDeleteDialog(dialog: RecipeDeleteDialog) {
+    return (
+      !this.destroyed &&
+      dialog === this.deleteDialog() &&
+      dialog.accountId === this.authService.currentUser()?.id &&
+      dialog.generation === this.authService.sessionGeneration()
+    );
+  }
+
+  private async checkFeedbackForDelete(dialog: RecipeDeleteDialog) {
+    const target = dialog.recipe.sourceRecipeId;
+    if (!target || !isSignedIn(this.authService.currentUser())) return;
+    this.feedbackCheck.set({ kind: 'checking' });
+    const result = await this.feedbackService.load(target, DELETE_CHECK_TIMEOUT_MS);
+    if (!this.isCurrentDeleteDialog(dialog)) return;
+    if (result.kind === 'ok') {
+      const entry = result.state.entry;
+      this.feedbackCheck.set(
+        result.state.role === 'cook' &&
+          entry &&
+          !entry.deleted_at &&
+          Number.isSafeInteger(entry.id) &&
+          entry.id > 0
+          ? { kind: 'entry', id: entry.id }
+          : { kind: 'idle' }
+      );
+    } else {
+      this.feedbackCheck.set({ kind: result.kind === 'none' ? 'idle' : result.kind });
+    }
+  }
+
+  recheckFeedbackForDelete() {
+    const recipe = this.recipeToDelete();
+    if (recipe && this.deleteFeedbackChanged()) return this.openDeleteDialog(recipe);
+  }
+
+  async recheckDeletedCopy() {
+    const dialog = this.deleteDialog();
+    if (!dialog || !this.isCurrentDeleteDialog(dialog) || !this.deleteUnconfirmed()) return;
+    if (this.deleteInFlight() || this.recheckingDeletedCopy()) return;
+    this.recheckingDeletedCopy.set(true);
+    try {
+      const result = await this.persistenceService.checkSavedCopy(dialog.recipe.id);
+      if (!this.isCurrentDeleteDialog(dialog)) return;
+      if (result === 'sign-in') this.jointDeleteIssue.set('sign-in');
+      this.deleteError.set(
+        {
+          available: 'The saved copy is available. The feedback outcome is still unconfirmed.',
+          unavailable:
+            'The saved copy is not available to this account. The feedback outcome is still unconfirmed.',
+          'sign-in': 'Your session expired. Sign in with Google to recheck the saved copy.',
+          error: 'Could not recheck the saved copy. The feedback outcome is still unconfirmed.',
+        }[result]
+      );
+    } finally {
+      this.recheckingDeletedCopy.set(false);
+    }
+  }
+
+  async signInForDelete() {
+    const dialog = this.deleteDialog();
+    if (!dialog || !this.isCurrentDeleteDialog(dialog) || !this.deleteSignInRequired()) return;
+    try {
+      await this.authService.login();
+    } catch {
+      if (this.isCurrentDeleteDialog(dialog)) {
+        this.deleteError.set('Could not start sign-in. Please try again.');
+      }
+    }
   }
 
   async confirmDeleteRecipe() {
-    const r = this.recipeToDelete();
-    if (!r || !this.canConfirmDelete()) return;
+    const dialog = this.deleteDialog();
+    if (!dialog || !this.canConfirmDelete()) return;
+    const r = dialog.recipe;
     this.deleteInFlight.set(true);
     this.deleteError.set(null);
+    this.jointDeleteIssue.set(null);
     try {
-      // KAN-289: the recipe leaves the kitchen only once the server agrees.
-      const outcome = await this.persistenceService.deleteRecipe(r.id);
-      if (!outcome.ok) {
-        this.deleteError.set(outcome.message);
-        return;
+      const feedback = this.feedbackCheck();
+      if (feedback.kind === 'entry' && this.deleteFeedbackToo()) {
+        const outcome = await this.persistenceService.deleteRecipeAndFeedback(r.id, feedback.id);
+        if (!this.isCurrentDeleteDialog(dialog)) return;
+        if (!outcome.ok) {
+          const reason = outcome.reason;
+          if (reason === 'sign-in' || reason === 'feedback-changed' || reason === 'unconfirmed') {
+            this.jointDeleteIssue.set(reason);
+          }
+          this.deleteError.set(
+            {
+              'sign-in':
+                'Your session expired. Sign in with Google to delete the copy and feedback.',
+              'not-copy': 'Only a saved copy can be deleted together with feedback.',
+              'feedback-changed':
+                'Your feedback changed. Recheck it before choosing what to delete.',
+              unconfirmed:
+                'The deletion outcome could not be confirmed. Recheck the saved copy or try again.',
+              failed: 'Could not delete the copy and feedback together. Try again.',
+            }[reason]
+          );
+          return;
+        }
+      } else {
+        const outcome = await this.persistenceService.deleteRecipe(r.id);
+        if (!this.isCurrentDeleteDialog(dialog)) return;
+        if (!outcome.ok) {
+          if ('signInRequired' in outcome) this.jointDeleteIssue.set('sign-in');
+          this.deleteError.set(outcome.message);
+          return;
+        }
       }
       if (this.recipeState.currentRecipe()?.id === r.id) {
         this.recipeState.clearRecipe();
@@ -428,15 +583,17 @@ export class KitchenComponent {
     // Once DELETE has reached the server, closing the dialog cannot cancel it.
     // Keep the operation visible until its outcome is known so Cancel never
     // promises something the client can no longer deliver.
-    if (this.deleteInFlight()) return;
+    if (this.deleteInFlight() || this.recheckingDeletedCopy()) return;
     this.closeDeleteDialog();
   }
 
   private closeDeleteDialog() {
-    this.showDeleteConfirmation.set(false);
-    this.recipeToDelete.set(null);
+    this.deleteDialog.set(null);
     this.deleteConfirmationTyped.set('');
     this.deleteError.set(null);
+    this.deleteFeedbackToo.set(false);
+    this.feedbackCheck.set({ kind: 'idle' });
+    this.jointDeleteIssue.set(null);
   }
 
   async restoreRecipe(recipeId: string) {

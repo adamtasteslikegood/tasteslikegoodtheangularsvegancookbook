@@ -6,6 +6,242 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.8.8] - 2026-12-14
+
+Backend `main` is pinned at `a44089518de2522508e3ce20f5dc58c627e4770f`.
+Its tree, `a7d4056025ca26f96507f756dbb6e344c44ee67b`, matches the Backend
+verified on `staging-v0.8.8-beta`.
+
+### Added
+
+- Recipe Feedback Phase 1: leave a star rating and an optional comment from a
+  saved copy of a public recipe. The public page shows eligible cooks' stars,
+  first names and months, even without comments. The author has a separate
+  block; the public average starts at three cooks (KAN-356).
+- Moderators can review held comments, look up feedback by recipe, and hide
+  the comment or the whole entry. Held or removed text is replaced by a
+  notice; hiding the whole entry removes its rating from the count and
+  average. The moderator list comes from Secret Manager; notification email
+  stays disabled (KAN-356).
+
+### Changed
+
+- Public recipe bylines and Recipe JSON-LD keep the Google-derived author
+  name instead of the classic brand override (KAN-434, deferred).
+- Cookbook dependencies: Angular 22.3.2, ioredis 6.1.1, Vite 8.4.2,
+  google-auth-library 11.4.0, Secret Manager 8.1.0, globals 17.15.0, css-what
+  8.1.0, and the lint group (`@typescript-eslint/eslint-plugin` 8.75.0 and
+  Prettier 3.10.2).
+- Backend build and CI dependencies: Black 26.12.0, the uv export image
+  0.13.14, and setup-uv v10.4.2.
+
+### Fixed
+
+- Malformed recipe JSON and invalid OAuth cancellation state return JSON 400
+  (KAN-426, KAN-356).
+- Signed-in feedback reads are private and not cached (KAN-356).
+- Deleting a saved copy keeps its feedback by default. If the cook opts to
+  delete both, the server does so in one transaction and rejects a stale
+  retry rather than deleting newer feedback (KAN-356).
+- When a session expires, feedback and Kitchen prompt for Google sign-in
+  instead of hiding the feedback panel or proceeding with a stale delete
+  (KAN-356). This also covers submitting or deleting feedback on the recipe
+  page, with sign-in returning to eligible saved copies even without a slug.
+- Feedback responses and moderator queues stay scoped to the current
+  session. The rating choices fit narrow phones, and moderator disclosure
+  and lookup controls are easier to use from the keyboard (KAN-356).
+- Both the HTML and Markdown privacy policies describe in-app moderation
+  and state that feedback notification email is off at launch (KAN-356).
+
+## [staging-v0.8.8-beta] - staging, 2026-12-14
+
+Deployed to staging as `staging-v0.8.8-beta`, with Backend `main` pinned at
+`a44089518de2522508e3ce20f5dc58c627e4770f`. The immutable staging tag retains
+its original `0.8.0` package metadata. No production deployment or email
+configuration change.
+
+- Scope moderation and feedback results to the current session, and offer
+  Google sign-in when a feedback write returns 401. Return to the saved
+  recipe's feedback after sign-in, including eligible copies without a slug.
+- Fit five star choices at 320 px and clarify the moderator disclosure,
+  lookup focus, and submit controls (KAN-356).
+
+## [0.8.7-beta] - staging, 2026-12-14
+
+Deployed to staging as `staging-v0.8.7-beta`, with Backend `dev` pinned to
+`54d1e92c3a39cade4c7b498fa157cf1d49fe2c36`. This does not deploy production.
+
+- Deleting a saved copy keeps its feedback by default. If the cook opts to
+  delete both, the server does both in one transaction and rejects a retry
+  that would remove newer feedback (KAN-356).
+- An expired session offers Google sign-in rather than hiding the feedback
+  panel or proceeding with a stale delete in Kitchen (KAN-356).
+- Both versions of the privacy policy describe in-app moderation and no
+  notification email at launch (KAN-356).
+
+## [0.8.6-beta] - staging, 2026-12-11
+
+Deployed to staging as `staging-v0.8.6-beta`, with Backend `dev` pinned to
+`73c8fad65d5df1ca45eeb93dc71ba036366019fb`.
+
+- Public recipes show each eligible cook's stars, first name and month, even
+  without a comment. Held or removed comments show a short notice instead of
+  their text. Hiding a whole review removes its rating and row. The 50 newest
+  cook ratings are shown; the average still starts at three cooks (KAN-356).
+- The feedback form now labels the optional text field “Comment (optional)”.
+- Cookbook dependency updates: Angular 22.3.2, ioredis 6.1.1, Vite 8.4.2,
+  google-auth-library 11.4.0, Secret Manager 8.1.0, globals 17.15.0, css-what
+  8.1.0, and the lint group (`@typescript-eslint/eslint-plugin` 8.75.0 and
+  Prettier 3.10.2).
+- Backend build and CI updates: Black 26.12.0, the uv export image 0.13.14,
+  and setup-uv v10.4.2.
+
+## [0.8.5-beta] - staging, 2026-12-11
+
+Deployed to staging as `staging-v0.8.5-beta`, with Backend `dev` pinned to
+`6b6fb36aa7eaddb5d65ecda46843dd031682636e`. Compared with `staging-v0.8.4-beta`,
+authenticated feedback reads now return `Cache-Control: private, no-store`
+on the owner and moderator endpoints (Backend #516, KAN-356). The cookbook UI
+and deployment configuration are unchanged.
+
+## [0.8.4-beta] - staging, 2026-12-11
+
+Deployed to staging as `staging-v0.8.4-beta`. This candidate pinned Backend
+`dev` at `f1e87da7217c3ff2f4c6c5b50690029b79e152df`. The v0.8.0 production
+release will pin the Backend `main` promotion commit.
+
+- Moderators can look up a recipe by slug and hide an approved note or an
+  active rating after reloading the page. The existing queues are unchanged.
+  Rejected note text is not displayed in lookup results (Backend #512, KAN-356).
+- Invalid OAuth cancellation state returns JSON 400 without clearing the
+  pending sign-in session (Backend #513, KAN-356).
+- Posting a feedback note reads the cook's current trust before deciding
+  whether to publish or hold the note (Backend #514, KAN-356).
+- The Backend pin includes the retirement of the Claude review, Gemini review,
+  and scheduled Gemini triage workflows (Backend #515, ADA-30).
+
+## [0.8.3-beta] - staging candidate, not deployed yet
+
+Prepared for staging as tag `staging-v0.8.3-beta`: the release candidate for v0.8.0. It is not
+on staging until it is deployed there, by a `staging-v0.8.3-beta` tag push or a
+`staging-deploy.yml` dispatch from `dev`, and that deploy is checked by content. The last beta,
+`staging-v0.8.2-beta`, ran a Backend 29 commits older. Backend pointer at `b0fbdca` (Backend
+`dev`), the head the v0.8.0 promotion will take.
+
+### Fixed
+
+- A hidden feedback entry can no longer be approved (KAN-356). Approving its held note also
+  marked the cook's account as trusted, so their later notes skipped review while the entry
+  stayed hidden. The moderator now shows the entry again first. Two moderation actions on the
+  same entry run one after the other (Backend `403b50c`).
+- Hiding an entry revokes the cook’s trust even if another moderation request just approved
+  it. The service re-reads and locks the cook’s account after locking the entry (Backend #508,
+  KAN-356).
+
+### Changed
+
+- The action under a recipe's feedback reads "Cooked this? Sign in to add your feedback" and
+  is the last row of the panel, in the filled button style. The heading reads "Cooked by 1
+  person" or "Cooked by N people", notes are in quotation marks, and a link to `#feedback`
+  lands with the heading clear of the top of the window (Backend #489, KAN-356).
+- Production reads the feedback moderator list from the `FEEDBACK_MODERATOR_EMAILS` secret
+  instead of an empty setting in `cloudbuild.yaml` (KAN-356). The list decides who can open
+  `/moderation`. The secret has to exist before the v0.8.0 deploy: without it the Flask deploy
+  step fails and the previous revision keeps serving. Staging is unchanged and keeps its own
+  secret. Review email stays off.
+- The brand author name is switched off (KAN-434; Adam, 2026-12-06). Production and staging
+  set `BRAND_AUTHOR_USER_IDS=0`, a user id no account has, so the byline, the Recipe JSON-LD
+  `author.name`, the browse cards and the "From the author" line all show the Google account
+  name, as they do in v0.7.5. The Backend code for "Tasteslikegood - classic" ships but does
+  nothing until that setting names an account. Staging had it set to `2` for the two earlier
+  betas.
+- Backend pointer moved from `1d22354` to `b0fbdca` (Backend `dev` tip). Besides the feedback
+  changes above it carries gunicorn 27.0.1 (from 26.2.0), cachetools 8.0.2 (from
+  7.2.8), ddtrace 4.17.1, google-auth 2.62.2, google-api-python-client 2.202.0,
+  python-multipart 0.0.34 and pandas 3.1.1, with SQLAlchemy kept at 2.0 (2.0.57) for psycopg2;
+  the uv build image 0.13.13; and CI changes that do not reach the image. The release pin is
+  re-taken from Backend `main` when the promotion merges.
+- The candidate includes the lockfile-only update of the indirect development dependency
+  `minimatch` from 11.0.9 to 11.0.10 (cookbook #3919).
+
+## [0.8.2-beta] - staging
+
+On staging as tag `staging-v0.8.2-beta`, for evaluation before the v0.8.0 production release.
+Backend pointer at `1d22354` (Backend `dev`). Replaces `staging-v0.8.1-beta`: the same feedback
+feature, with the layout pass from Adam's staging review.
+
+### Fixed
+
+- Recipe feedback sits in line with the rest of the page (KAN-356). On the public recipe page
+  and on a saved copy in the app, the feedback section was narrower than the page and sat at
+  the left. It now spans the content column like the sections above it; note text and the form
+  keep a readable width inside it. The "Cooked this? Add your feedback" link is a button, and
+  the in-app panel no longer touches the footer.
+- Page numbers in the browse and tag-hub header are large enough to tap on a phone: 24 by 24
+  pixels at least, up from 8 by 16 (KAN-421).
+
+### Changed
+
+- Backend pointer moved from `6ab16cf` to `1d22354` (Backend `dev` tip). It carries the public
+  half of the two fixes above (Backend #488) and Backend's Dependabot bumps since `6ab16cf`
+  (Python production and development groups, Actions, the uv image, types-requests, oauthlib,
+  websockets, soupsieve, opentelemetry-api), with SQLAlchemy kept at 2.0 for psycopg2.
+
+## [0.8.1-beta] - staging
+
+On staging as tag `staging-v0.8.1-beta`, for evaluation before the v0.8.0 production release.
+Backend pointer at `0573048` (Backend `dev`). Replaces `staging-v0.8.0-beta`, which ran the same
+Backend without the staging configuration below.
+
+### Fixed
+
+- Staging configuration for recipe feedback (KAN-356, KAN-434). Staging sets
+  `BRAND_AUTHOR_USER_IDS=2`, because Adam's account is user 2 in the staging database rather
+  than 1, so his recipes show "Tasteslikegood - classic" there too. The moderator list,
+  `FEEDBACK_MODERATOR_EMAILS`, comes from the `FEEDBACK_MODERATOR_EMAILS_STAGING` secret, so
+  `/moderation` works on staging. Review email stays off.
+
+### Changed
+
+- Backend pointer moved to `0573048` (Backend `dev`) for the `staging-v0.8.0-beta` staging deploy.
+  Public recipe pages set ingredients and steps in Lato at 16px instead of Courier New (Backend
+  #470). The moderation page loads each entry's user and recipe in the same query (`bc894f1`).
+  Python production dependencies are bumped, with SQLAlchemy held at 2.0 for psycopg2 (Backend
+  #467). The release pin must be re-taken from Backend `main` before `dev` → `main`.
+
+### Added
+
+- Recipe feedback, Phase 1 (KAN-356). A signed-in cook can post "I cooked this" on a saved copy
+  of a public recipe: 1 to 5 stars, and an optional public note, "What I changed", that may wait
+  for review. The author's own entry sits under "From the author" and is not counted. The public
+  page shows "Cooked by N" and, from three ratings, the average. Moderators get a "Review
+  feedback" page at `/moderation`. The public page's "Cooked this? Add your feedback" link
+  survives Google sign-in, and a cancelled sign-in saves the recipe and offers sign-in again.
+  Deleting a saved copy asks whether to keep the feedback. The privacy policy gains section 3.7.
+  Backend pinned to `1038930` (the merged Backend #464).
+
+### Internal
+
+- The retired `gemstack` submodule is removed (KAN-494). `garrytan/gstack` covers Gemini CLI and
+  Antigravity (`scripts/install-gstack.sh --host agy`), and a stale `gemstack` checkout could get in
+  the way of those installs. The `gemstack/` lines in the Docker and gcloud ignore files stay, so a
+  leftover directory in an older checkout is still kept out of build uploads.
+- The Independent Claude review reviews stacked PRs (KAN-495). A PR stacked with `gh stack` has
+  another PR's branch as its base, which the review refused as "Unexpected PR base", and its
+  trigger ignored. It now follows the chain of open same-repo PRs down to `main`, `dev` or `dev/*`
+  (at most 5 levels) and refuses anything else. A dispatched review restores its trusted startup
+  configuration from that trunk's tip.
+- The Independent Claude review is bounded, following Plaza's reforms (KAN-489). The job stops at 14
+  minutes, and the review step at 8 minutes for a full review or 4 for a push. Each mode caps turns
+  and budget and sets a fixed effort. Push reviews still cover only the commits since the last
+  completed review (KAN-420), which a new "Record completed review" step now marks. The review
+  prompt reviews directly instead of calling the code-review and security-review skills.
+- Agent docs absorb rules that lived only in agent memory. RUNBOOK step 5 states when a pre-1.0
+  change takes a patch or a minor bump, step 8 back-syncs as soon as the release merges and the tag
+  is pushed, and step 9 adds one real-browser render (the KAN-286 unstyled-release case).
+  `CLAUDE.md` covers keeping cookbook `dev` pointed at Backend `dev` and the public-repo rule, and drops a stale Flask "live concerns" line and the stale
+  version note. `docs/agents/PR_LIFECYCLE.md` adds issue progress comments at each milestone.
+
 ## [0.7.5] - 2026-10-28
 
 Backend pointer pinned at `6fa5d263eacf` (Backend `main`, promoted in Backend #458 and #459).

@@ -78,7 +78,7 @@ Items marked (proposed) were this design's defaults. Adam approved the doc on 20
 
 Entry and identity
 
-- An entry is: "I cooked this", a required 1 to 5 star rating (proposed), and an optional "what I changed" note with a length cap. One entry per account per public recipe. Because stars are required, "Cooked by N", the rating count and the JSON-LD `ratingCount` are the same number.
+- An entry is: "I cooked this", a required 1 to 5 star rating, and an optional comment with a length cap. One entry per account per public recipe. Because stars are required, "Cooked by N", the rating count and the JSON-LD `ratingCount` are the same number.
 - The owner of an entry can delete it and post a new one. In the first version an entry is not edited in place (Adam, 2026-10-13: "for the first version of this feat go with delete and re-post"). Deleting recomputes the recipe's count, average and threshold. A deleted entry stays visible to Adam in the moderation view, and a hide placed on it carries over to the cook's next entry on that recipe.
 - Target recipe: an entry is keyed to a public recipe's id. A saved copy resolves to its public source through `Recipe.source_recipe_id`, which is always one step: the server refuses to publish a saved copy, so a copy never becomes a target and there are no copies of copies (corrected by the eng review, 2026-10-13; see finding S1).
 - Where the control lives: for a cook, on their saved copy; for an author, on their own published recipe in the app.
@@ -111,12 +111,14 @@ Moderation
 Public recipe page
 
 - Requirement: the feedback section and the JSON-LD reflect a new entry, a hide, a rejection or a threshold change on the next request. These pages returned `Cache-Control: private` when probed on 2026-10-03 and again on 2026-10-13, and the Express proxy adds no cache header (eng review, Architecture).
-- No entries of any kind: one link line only, "Add feedback". No count, no empty box.
-- Author's entry only: a block headed "From the author" (decision R10; this design first called it "Author's notes"), with the author's stars shown inside that block, and the link line.
-- 1 or 2 non-author entries: "Cooked by N" and any approved notes with the cook's first name. No stars, no average.
-- 3 or more non-author entries: "Cooked by N", the average rating, approved notes newest first with the cook's first name.
+- No entries of any kind: one link line only, "Cooked this? Sign in to add your feedback". No count, no empty box.
+- Author's entry only: a block headed "From the author" (decision R10; this design first called it "Author's notes"), with the author's stars shown inside that block, and the link as the block's last row.
+- 1 or 2 non-author entries: the heading "Cooked by 1 person" / "Cooked by N people" and an individual rating row for each eligible cook. No average.
+- 3 or more non-author entries: the same heading and rows, with the average rating. Rows have accessible stars, the cook's first name and the month. Show a public comment when available. Use "This comment is still under review." for a held comment and "A moderator removed this comment." for a rejected or hidden comment. A stars-only rating needs no notice.
+- The 50 newest eligible cook rows are shown. Hiding a whole review removes its row and stars from the count and average. Hiding only its comment leaves the rating row. The 24-hour visibility rule applies to rows and totals, not to posting.
 - The author's entry is always outside the count and the average.
 - "Add feedback" is a link that asks for sign-in first, then saves the recipe and opens the saved copy at the feedback form (decision R8, Adam, 2026-10-13). Adam's first wording for the line, "to comment on this recipe log-in/create account and save the recipe to your cookbook, then comment there", described the path before that decision; the link now does those steps for the cook. If the cook cancels the Google sign-in, the recipe is saved to the guest cookbook, the same result as the ordinary "Save to your cookbook" button, and a toast offers a second chance to sign in and add feedback (Adam, 2026-10-13). The link reads "Cooked this? Add your feedback" (confirmed by Adam, 2026-10-13). His rule for any text beside it: the public page cannot tell whether the visitor has an account, is a guest, how old the account is, whether the recipe is already saved or whether they are the author, so "the text needs to be the same for all cases". The line this review proposed under the link, "You will be asked to sign in with Google. Feedback from a new account shows after 24 hours.", is dropped: Adam, 2026-10-13, "drop the line under the link all togther". The link stands alone, with no text under it and no hover text. A new account learns the date and time its feedback shows from the form on the saved copy (R11). The separate "Save to your cookbook" button keeps working for guests as it does today.
+- Changed on 2026-11-15 after a design critique of the section on staging, approved by Adam the same day. The link reads "Cooked this? Sign in to add your feedback", because a signed-out cook who followed it met Google's sign-in page with nothing said first; the path behind it (R8, R15) is unchanged, and there is still no line under it. When the section has entries the link is the panel's last row, under the notes, in the filled style of "Save to your cookbook"; with no entries it is still the one line with no box. The section heading reads "Cooked by 1 person" or "Cooked by N people"; the toolbar line keeps "Cooked by N". Each note is set in quotation marks, with no card and no coloured edge (R14). The section has a scroll margin so the toolbar link lands with the heading clear of the viewport edge. The lists, sketches and tables in this document state the section as changed.
 - Recipe JSON-LD emits `aggregateRating` only at 3 or more non-author entries, computed in the same request as the visible numbers.
 
 **Phase 2 or 3 (planned, not in the first build; Adam's request)**
@@ -125,16 +127,21 @@ Public recipe page
 - Edit history, report-abuse, author replies.
 
 ```
-PUBLIC /r/<slug>  (server-rendered, read-only)
-  From the author: ★★★★★ "..."     <- above the cooks; outside the count and average
-  [Cooked by 7 · 4.6 ★]            <- average only at >= 3 non-author entries
-  "Used oat milk, baked 5 min longer."  — Sam     <- approved notes only, newest first
-  Add feedback  ->  explains: sign in, save to your cookbook, comment there
+PUBLIC /r/<slug>  (server-rendered, read-only; full order in R9)
+  Chef's notes                     <- existing panel, the recipe's own notes; NOT feedback
+  h2 Cooked by 7 people            <- the count; a heading, not a badge ("Cooked by 1 person" at one)
+     4.6 ★ average from 7 cooks    <- only at >= 3 non-author entries
+     h3 From the author ★★★★★ "..." <- outside the count and average (R10)
+     ★★★★☆ “Used oat milk, baked 5 min longer.”  Sam · October 2026   <- eligible cook rows, newest first
+     [Cooked this? Sign in to add your feedback]   <- the panel's last row, filled button, no text under it (R8)
         |
-        v  sign in first, then save, then the saved copy opens at the form (R8)
+        v  sign in first, then save, then the saved copy opens at the form (R8, R15)
 SAVED COPY in the app  (signed in)
-  [x] I cooked this   ★★★★☆   What I changed: [..............]
-  "Your rating, note and first name will be shown publicly."
+  h3 Your feedback                 <- below the private pencil notes, separate from them
+     ( )1 ( )2 ( )3 ( )4 ( )5      <- required
+     Comment (optional)       [..............]  0 / 1000
+     "Your rating, your note and your first name (Sam) will be shown publicly on the recipe page."
+     [ Post: I cooked this ]       <- the only "I cooked this"; no tick box (R11)
         |
         v  server checks: signed in, and a saved copy whose
         |  source_recipe_id is this public recipe (one step, no slug fallback)
@@ -161,7 +168,7 @@ Read 4 weeks after Phase 1 ships:
 
 - At least 10 entries from at least 5 accounts that are not Adam's.
 - At least 1 recipe past the 3-entry threshold, with `aggregateRating` valid in the Rich Results Test.
-- At least 1 approved "what I changed" note.
+- At least 1 approved comment.
 - Zero spam or abusive notes published.
 - No recipe page shows an empty feedback box.
 
@@ -381,7 +388,7 @@ CODE PATHS                                                   USER FLOWS
   ├── [GAP] target unpublished at submit (409)               [+] Public page
   └── [GAP] mail failure does not fail the write               ├── [GAP] no entries: link line only
 [+] show_public_recipe (existing, changed)                     ├── [GAP] author only: block, held note shows stars only
-  ├── [GAP] four states render as specified                    ├── [GAP] 2 cooks: count, no stars, no aggregateRating
+  ├── [GAP] four states render as specified                    ├── [GAP] 2 cooks: count and row stars, no aggregateRating
   ├── [GAP] author entry never in count or average             ├── [GAP] 3 cooks: average and aggregateRating agree
   ├── [GAP] hidden entry leaves count; hidden note keeps stars └── [GAP] note text is escaped
   └── [GAP] aggregateRating absent at 2, present at 3        [+] Regression (existing behaviour)
@@ -397,7 +404,7 @@ Everything new is a gap because nothing is built. Three regression contracts are
 
 - The guest merge keeps `source_recipe_id` on a reassigned saved copy. `tests/test_guest_merge_dedup.py` builds its rows with `source_slug` only and never reads the id link after the merge.
 - A recipe with no entries renders the same JSON-LD as today.
-- A saved copy whose source was deleted, followed by an older recipe renamed into the freed slug, gets no control and cannot create an entry on that recipe.
+- Saved-copy source identity uses stable ids: a renamed source is found through `source_recipe_id` and gets the control (O6), while a copy with no `source_recipe_id` gets none (A4). The deleted-source/slug-reuse scenario is not a regression case because existing Backend invariants make it unreachable (see "Cases that cannot occur" in the build spec).
 
 Test plan artifact: written to the gstack project directory for `/qa`. No LLM or prompt change, so no eval scope.
 
@@ -408,7 +415,8 @@ Dispositions: all gaps accepted as required proof of approved behaviour.
 - **P1** `[P2] (confidence: 7/10) blueprints/public_bp.py:1023`: `show_public_recipe` gains one summary query and one notes query on every request. Both filter on the target recipe, so the partial unique index on active `(recipe_id, user_id)` rows starts with `recipe_id` and serves the public summary. "Approved notes newest first" has no bound in the design; the page should cap what it renders. The review proposed a cap of 20 notes; Adam set it to 50 on 2026-10-13 (decision R4). Scale: unknown, expected tens of entries per recipe at most.
 - No change to `/browse`, hubs or the home row: ratings are not shown on cards in Phase 1.
 
-Dispositions: P1 index accepted as required; the cap is 50 notes (decision R4).
+Dispositions: P1 index accepted as required. The original R4 cap was 50 notes;
+the v0.8.0 [Decided table](#build-spec-status-for-kan-356) supersedes it with 50 eligible cook rows.
 
 ### Failure modes
 
@@ -539,12 +547,12 @@ Proposed public page order (R9):
   Ingredients | Method
   Chef's notes                      (existing; the recipe's own notes)
   ---- new, id="feedback" ----
-  h2  Cooked by 7                   (state heading; see the states table)
+  h2  Cooked by 7 people            (state heading; see the states table)
       4.6 ★ average from 7 cooks    (only at 3 or more cooks)
-      h3 From the author            ★★★★★  "note..."
-      notes, newest first:          "Used oat milk, baked 5 minutes longer."
+      h3 From the author            ★★★★★  “note...”
+      notes, newest first:          “Used oat milk, baked 5 minutes longer.”
                                     Sam · October 2026
-  Add feedback line                 (always; the only thing rendered when there are no entries)
+  Add feedback link                 (always; the panel's last row, or the only thing rendered when there are no entries)
   ---- end new ----
   tags, hubs, neighbours, more vegan recipes
 ```
@@ -560,7 +568,7 @@ Proposed control (R11), at the bottom of the saved copy, under the method and no
 ```
 h3  Your feedback
     How did it turn out?        ( ) 1  ( ) 2  ( ) 3  ( ) 4  ( ) 5 stars     <- required
-    What I changed (optional)   [ textarea                    ]  0 / 1000
+    Comment (optional)          [ textarea                    ]  0 / 1000
     Your rating, your note and your first name (Sam) will be shown publicly on the recipe page.
     [ Post: I cooked this ]
 ```
@@ -595,17 +603,17 @@ There is no edit action anywhere. The delete dialog is where the cook learns tha
 
 Public page, what a reader sees:
 
-| State                                      | Toolbar         | Section heading | Body                                                                                                |
-| ------------------------------------------ | --------------- | --------------- | --------------------------------------------------------------------------------------------------- |
-| No entries                                 | nothing         | none            | The "Add feedback" line only.                                                                       |
-| Author's entry only, note approved         | nothing         | From the author | Author's stars and note. Then the "Add feedback" line.                                              |
-| Author's entry only, note held or rejected | nothing         | From the author | Author's stars and the line from R10. Then the "Add feedback" line.                                 |
-| 1 or 2 cooks                               | Cooked by N     | Cooked by N     | Author's block if there is one, then approved notes. No stars, no average.                          |
-| 3 or more cooks                            | Cooked by N · ★ | Cooked by N     | The average line, the author's block if there is one, then approved notes newest first.             |
-| Cooks, but no approved note yet            | as above        | Cooked by N     | The count (and the average at 3 or more). No empty list, no "no notes yet".                         |
-| More than 50 approved notes (R4)           | as above        | Cooked by N     | The 50 newest, then one line: "Showing the 50 newest notes."                                        |
-| A cook's name is empty                     | as above        | as above        | "A cook" in place of the first name (decision R6).                                                  |
-| Summary query fails                        | nothing         | none            | The "Add feedback" line only. The recipe page renders as it does today (eng review, failure modes). |
+| State                                      | Toolbar         | Section heading    | Body                                                                                                |
+| ------------------------------------------ | --------------- | ------------------ | --------------------------------------------------------------------------------------------------- |
+| No entries                                 | nothing         | none               | The "Add feedback" line only.                                                                       |
+| Author's entry only, note approved         | nothing         | From the author    | Author's stars and note. Then the "Add feedback" line.                                              |
+| Author's entry only, note held or rejected | nothing         | From the author    | Author's stars and the line from R10. Then the "Add feedback" line.                                 |
+| 1 or 2 cooks                               | Cooked by N     | Cooked by N people | Author's block if any, then cook rows with stars. No average.                                       |
+| 3 or more cooks                            | Cooked by N · ★ | Cooked by N people | The average, the author's block if any, then cook rows newest first.                                |
+| Cooks, but no approved comment yet         | as above        | Cooked by N people | Each eligible rating still has a row. Held or removed comments show their fixed notice.             |
+| More than 50 eligible cook rows            | as above        | Cooked by N people | The 50 newest, then "Showing the 50 newest cook ratings."                                           |
+| A cook's name is empty                     | as above        | as above           | "A cook" in place of the first name (decision R6).                                                  |
+| Summary query fails                        | nothing         | none               | The "Add feedback" line only. The recipe page renders as it does today (eng review, failure modes). |
 
 ### Pass 3: journey, 3/10, then 9/10
 
@@ -633,7 +641,7 @@ Time horizons. Five seconds: a count of people near the title, no stars until th
 
 No hard rejection applies. The plan is specific where it matters: it shows nothing when there is nothing, withholds the average until three cooks, and has no testimonial carousel, badge or review-count theatre.
 
-Litmus: product unmistakable in the first screen, yes (unchanged page). One visual anchor, yes (the hero image; feedback adds none). Understandable from headings alone, yes with R9 ("Cooked by 7", "From the author"). One job per section, yes. Cards necessary, no, and none are proposed. Motion, none proposed and none needed. Premium without shadows, yes: the public page has no shadows today.
+Litmus: product unmistakable in the first screen, yes (unchanged page). One visual anchor, yes (the hero image; feedback adds none). Understandable from headings alone, yes with R9 ("Cooked by 7 people", "From the author"). One job per section, yes. Cards necessary, no, and none are proposed. Motion, none proposed and none needed. Premium without shadows, yes: the public page has no shadows today.
 
 The risk is in the build, where a review section tends to arrive as a grid of bordered quote cards with coloured left edges and emoji stars. R14 rules those out by naming what to reuse. No separate issue.
 
@@ -646,7 +654,7 @@ Proposed mapping (R14):
 - Public section: the existing panel structure, `.public-recipe-panel` with its header and body (`Backend/static/css/recipe-site.css:569-590`): `--bg-surface`, `--ar-border`, `--ar-radius` (0). Headings in `--font-display`, text in `--font-body` at `--text-base`, secondary text (name and month) in `--fg-secondary` at `--text-sm`.
 - The yellow accent treatment (`.public-recipe-notes`, `--color-accent-bg`) stays with "Chef's notes" alone, so the two blocks do not look alike.
 - The star glyph and the average use `--color-accent-text` (`#854d0e`), which passes 4.5:1 on white. The lighter yellows do not and are not used for text.
-- Notes are a plain list separated by `--ar-border` rules. No cards, no coloured left edge, no avatars, no emoji.
+- Notes are a plain list separated by `--ar-border` rules, each note in quotation marks. The "Add feedback" link takes the filled style of `.public-save-cta`. No cards, no coloured left edge, no avatars, no emoji.
 - Toolbar line: one more `<li>` in `.public-recipe-meta`, same type as its neighbours.
 - App side: the saved copy's existing section heading (`text-2xl font-bold text-stone-800 serif`, `src/components/recipe-detail/recipe-detail.component.html:386`), the stone palette, the existing button styles. The delete confirm follows `src/components/shared/unpublish-confirm.component.ts` with `dialog-focus.directive.ts`. The sign-in prompt follows the existing "Sign in to publish" button (`recipe-detail.component.html:216-218`).
 - No new colour, typeface, radius or shadow on either surface.
@@ -663,7 +671,7 @@ Proposed (R12):
 - The delete confirm traps focus and returns it to the "Delete feedback" action on close.
 - Public section: `<section id="feedback" aria-labelledby>`; the average has a text form ("4.6 out of 5 from 7 cooks"), and the glyph is hidden from screen readers; notes are a list; each note is a `blockquote` followed by the name and month.
 - Body text 16 px or more, contrast 4.5:1 or more, visible focus ring on every interactive element including the toolbar link.
-- Small screens (600 px and under): the toolbar's "Cooked by" line wraps onto its own row under the times; the public section is one column with a line length of 65 characters at most on any width; the control's stars sit on one row with labels shortened to the numerals and the full label kept for screen readers; the post button is full width.
+- Small screens (600 px and under): the toolbar's "Cooked by" line wraps onto its own row under the times; the public section is one column that spans the content column like the page's other sections, and only the note text keeps a line length of 65 characters at most (changed 2026-11-15 on Adam's staging review: the section itself was capped at 65 characters and sat at the left of a wider page); the control's stars sit on one row with labels shortened to the numerals and the full label kept for screen readers; the post button is full width.
 - Moderation view at 768 px and under: each row becomes a stacked block with the note in full and the actions as full-width buttons below it. No horizontal scrolling table.
 
 ### Pass 7: decisions this review raised (all answered)
@@ -700,7 +708,8 @@ The moderator sees the full name and email; nobody else does. "Approve" and "Hid
 
 - A `DESIGN.md` for the site: worth having, a separate piece of work.
 - Generated mockups: offered above, not produced.
-- Stars beside each cook's note: the approved design shows the average only.
+- Originally excluded: stars beside each cook's note. Adam's v0.8.0
+  [decision](#build-spec-status-for-kan-356) supersedes that exclusion.
 - Ratings on browse cards and hub pages, feedback shown on saved copies, replies, report-abuse, edit history: Phase 2 or 3, as already recorded.
 - The display-name settings page (task T9): after Phase 1, on its own ticket (Adam, 2026-10-13); it will need its own design pass because it changes the author line on every public recipe.
 - Changing the 24-hour wait or the saved-copy rule to shorten the journey: both are Adam's approved terms.
@@ -782,7 +791,7 @@ Finding: reviewer concerns in this document; P1 in Performance.
 State: approved. R3-8's wording was confirmed separately by decision R10.
 Proposed: the answers in "Answers to reviewer concerns" above, a cap of 20 notes shown and a cap of 500 characters per note.
 Actual answer: the three answers accepted, with both caps changed (Adam, 2026-10-13). He chose "Accept, but change the caps", then "1,000 characters" for the note, and wrote "also the 20 comment cap should be 50".
-Accepted scope: R3-4, R3-5 and R3-6 as written above. A note is at most 1,000 characters; a longer one is refused with 400. The public page renders the 50 newest approved notes, then one line, "Showing the 50 newest notes."; older notes are not reachable in Phase 1.
+Accepted scope: R3-4, R3-5 and R3-6 as written above. A comment is at most 1,000 characters; a longer one is refused with 400. The original approved-note cap was superseded for v0.8.0: the public page now shows the 50 newest eligible cook rows, then "Showing the 50 newest cook ratings." if older rows are omitted.
 
 ### R5: move the source resolver to a shared place
 
@@ -841,7 +850,7 @@ Accepted scope: the "Add feedback" line on the public page is a link that asks f
 Finding: DR1, design review, Pass 1.
 State: approved
 Actual answer: A, "Section + line under the title" (Adam, 2026-10-13, question D3)
-Accepted scope: the section follows "Chef's notes" and comes before the tags, with `id="feedback"`. Its heading is the count ("Cooked by N"), or "From the author" when only the author has an entry. Each note shows the first name and the month. One line in the toolbar under the title ("Cooked by N", with the average at 3 or more cooks) links to the section and is absent until a cook has an entry.
+Accepted scope: the section follows "Chef's notes" and comes before the tags, with `id="feedback"`. Its heading is the count ("Cooked by 1 person" / "Cooked by N people", changed 2026-11-15), or "From the author" when only the author has an entry. Each note is set in quotation marks and shows the first name and the month. The "Add feedback" link is the panel's last row when the section has entries. The section has a scroll margin, so the toolbar link lands with the heading clear of the viewport edge. One line in the toolbar under the title ("Cooked by N", with the average at 3 or more cooks) links to the section and is absent until a cook has an entry.
 
 ### R10: the author's block, its name and its held-note line
 
@@ -946,40 +955,67 @@ Design tasks. These add to the eng review's list; T3 and T5 already carry the bu
 
 One place that says what the build may rely on. "Decided" means approved by Adam or required by an approved rule. "Open" means the build must not assume an answer.
 
+Terms used in this document (added 2026-10-29 so the build and QA read one feature, not two):
+
+| Term                           | What it is                                                                                                                                                                                                                  | Feedback? |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| Feedback entry                 | The one feature: "I cooked this" (the post button), required 1 to 5 stars, optional public note. Shown blog-style under the recipe. "Entry" is the whole post.                                                              | yes       |
+| Note, comment                  | The optional public text in an entry, at most 1,000 characters, moderated. The form label is "Comment (optional)".                                                                                                          | yes       |
+| "Cooked by N"                  | The count of non-author entries, shown in the toolbar as "Cooked by N" and in the section heading as "Cooked by 1 person" / "Cooked by N people". Not a badge; there is no badge or award anywhere (design review, Pass 4). | yes       |
+| "From the author"              | The recipe author's own entry, in a plain panel, outside the count and average (R10).                                                                                                                                       | yes       |
+| "Chef's notes"                 | Existing panel on the public page with the recipe's own notes, written with the recipe. Unchanged by this feature.                                                                                                          | no        |
+| Pencil notes (`personalNotes`) | Existing private notes on a saved copy in the app. Never public, never read or changed by this feature (R7).                                                                                                                | no        |
+
 Decided:
 
-| Item                            | What the build does                                                                                                                                                                                     | Source                              |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| The entry                       | "I cooked this", required 1 to 5 stars, optional note. One active entry per account per public recipe.                                                                                                  | Premises; Q2                        |
-| Eligibility                     | Signed in, and a saved copy whose `source_recipe_id` is the target. Authors need no copy. Guests never. Account age does not block posting.                                                             | Premise 2; A4; A5; R8               |
-| The 24 hours                    | An entry from an account under 24 hours old is stored at once and is off the page, the count, the average and the JSON-LD until the account is 24 hours old. Worked out at read time; no scheduled job. | R8                                  |
-| No slug fallback                | A copy that carries only `source_slug` shows no control and cannot post.                                                                                                                                | A4                                  |
-| Target                          | The public recipe's id, one `source_recipe_id` step. A saved copy can never be published, so there are no copies of copies.                                                                             | S1; R3-3                            |
-| Author                          | The target recipe's `user_id`. The author's entry is outside the count and the average.                                                                                                                 | A2; Premise 3                       |
-| Changing an entry               | Delete and post again. No edit in place. Deleted rows are kept for the moderator and leave the page at once.                                                                                            | R7                                  |
-| A hide survives delete          | A hide stays on the account and recipe pair through delete and repost.                                                                                                                                  | O1                                  |
-| Approve acts on one record      | Each posted note is its own record, so an approval can never cover text the moderator did not read.                                                                                                     | O2; R7                              |
-| Notes                           | Held until the account has one approved note; stars count at once. The account's trusted state is stored on the user and cleared by a hide.                                                             | Premise 6; A1                       |
-| Moderator                       | An account whose email is on a list in deploy configuration. Fails closed. `/api/auth/me` tells the app.                                                                                                | R2                                  |
-| Mail                            | Gmail API from the Workspace, send-only. Cloud Scheduler calls a token-guarded reminder endpoint. A failed send never fails a write.                                                                    | R3                                  |
-| Name shown                      | First word of the Google name, read at display. Empty name: "A cook". The display-name settings page is after Phase 1, on its own ticket.                                                               | R6                                  |
-| Public page                     | Four states; nothing but the link line when there are no entries; `aggregateRating` only at 3 or more cooks, from the same query as the visible numbers.                                                | Premises 4, 5; "Public recipe page" |
-| Errors                          | Stars outside 1 to 5 or an over-long note: 400. Changed payload on an existing entry: 409. Target unpublished at submit: 409. Identical replay: no-op.                                                  | Q2                                  |
-| Path from the public page       | The link reads "Cooked this? Add your feedback", with no line under it. It asks for sign-in first, then saves and opens the saved copy at the form. The ordinary Save button is unchanged.              | R8                                  |
-| Cancelled sign-in               | The recipe is saved to the guest cookbook, as the Save button does, and a toast offers sign-in again to add feedback.                                                                                   | R8                                  |
-| The 24 hours, who and when      | Authors as well as cooks. A note approved during the 24 hours still shows only after them.                                                                                                              | R8                                  |
-| Caps                            | A note is at most 1,000 characters. The public page shows the 50 newest approved notes, then "Showing the 50 newest notes."                                                                             | R4                                  |
-| Source unpublished              | A saved copy with an entry shows the entry, its status and "Delete feedback". No new entry can be made.                                                                                                 | R4 (R3-4)                           |
-| A hide and the account          | Hiding a note or a whole entry returns the account to held. Its other published notes stay up. One later approval restores it.                                                                          | R4 (R3-6)                           |
-| Did cooks see the form          | Adam asks the invited cooks. No record of page opens is added.                                                                                                                                          | R4 (R3-5)                           |
-| Public section                  | After "Chef's notes"; heading "Cooked by N"; a line under the title; author block headed "From the author"; first name and month on each note.                                                          | R9, R10                             |
-| The form                        | Stars, optional note, public-display line, one "Post: I cooked this" button; every state and its wording as in the Pass 2 tables.                                                                       | R11                                 |
-| Accessibility and small screens | Native radio-button stars, 44 px targets, announced status and errors, the phone layouts in Pass 6.                                                                                                     | R12                                 |
-| Moderation view                 | One page, three lists, confirm on "Hide whole entry". "Show again" only on moderator-hidden items; a cook-deleted entry is read-only and cannot be restored.                                            | R13                                 |
-| Styles                          | Existing tokens and components only.                                                                                                                                                                    | R14                                 |
-| File arrangement                | One model file, one blueprint, one mail helper, one control component, one moderation view.                                                                                                             | R1                                  |
-| Regression tests                | Guest merge keeps `source_recipe_id`; JSON-LD unchanged with no entries; renamed-slug case gets no control.                                                                                             | Tests; T6                           |
-| Moderation view route           | Added to `server/route-manifest.ts`.                                                                                                                                                                    | A6                                  |
+**v0.8.0 update (Adam, 2026-12-11; ADA-43):** The public-page and cap decisions below
+supersede the earlier R4/R9/R10 wording. Individual rating rows are distinct from
+the aggregate rating; there is still no average or aggregate JSON-LD below three cooks.
+
+| Item                            | What the build does                                                                                                                                                                                                                                                                                                             | Source                                      |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| The entry                       | "I cooked this", required 1 to 5 stars, optional note. One active entry per account per public recipe.                                                                                                                                                                                                                          | Premises; Q2                                |
+| Eligibility                     | Signed in, and a saved copy whose `source_recipe_id` is the target. Authors need no copy. Guests never. Account age does not block posting.                                                                                                                                                                                     | Premise 2; A4; A5; R8                       |
+| The 24 hours                    | An entry from an account under 24 hours old is stored at once and is off the page, the count, the average and the JSON-LD until the account is 24 hours old. Worked out at read time; no scheduled job.                                                                                                                         | R8                                          |
+| No slug fallback                | A copy that carries only `source_slug` shows no control and cannot post.                                                                                                                                                                                                                                                        | A4                                          |
+| Target                          | The public recipe's id, one `source_recipe_id` step. A saved copy can never be published, so there are no copies of copies.                                                                                                                                                                                                     | S1; R3-3                                    |
+| Author                          | The target recipe's `user_id`. The author's entry is outside the count and the average.                                                                                                                                                                                                                                         | A2; Premise 3                               |
+| Changing an entry               | Delete and post again. No edit in place. Deleted rows are kept for the moderator and leave the page at once.                                                                                                                                                                                                                    | R7                                          |
+| A hide survives delete          | A hide stays on the account and recipe pair through delete and repost.                                                                                                                                                                                                                                                          | O1                                          |
+| Approve acts on one record      | Each posted note is its own record, so an approval can never cover text the moderator did not read.                                                                                                                                                                                                                             | O2; R7                                      |
+| Notes                           | Held until the account has one approved note; stars count at once. The account's trusted state is stored on the user and cleared by a hide.                                                                                                                                                                                     | Premise 6; A1                               |
+| Moderator                       | An account whose email is on a list in deploy configuration. Fails closed. `/api/auth/me` tells the app.                                                                                                                                                                                                                        | R2                                          |
+| Mail                            | Gmail API from the Workspace, send-only. Cloud Scheduler calls a token-guarded reminder endpoint. A failed send never fails a write.                                                                                                                                                                                            | R3                                          |
+| Name shown                      | First word of the Google name, read at display. Empty name: "A cook". The display-name settings page is after Phase 1, on its own ticket.                                                                                                                                                                                       | R6                                          |
+| Public page                     | Every eligible non-author rating counts and has a row with stars, first name and month, subject to the display cap. The author has a separate block. No average or `aggregateRating` below three cooks.                                                                                                                         | Premises 4, 5; "Public recipe page"; ADA-43 |
+| Errors                          | Stars outside 1 to 5 or an over-long note: 400. Changed payload on an existing entry: 409. Target unpublished at submit: 409. Identical replay: no-op.                                                                                                                                                                          | Q2                                          |
+| Path from the public page       | The link reads "Cooked this? Sign in to add your feedback", with no line under it; with entries it is the panel's last row in the filled button style. It asks for sign-in first, then saves and opens the saved copy at the form. The ordinary Save button is unchanged.                                                       | R8                                          |
+| Cancelled sign-in               | The recipe is saved to the guest cookbook, as the Save button does, and a toast offers sign-in again to add feedback.                                                                                                                                                                                                           | R8                                          |
+| The 24 hours, who and when      | Authors as well as cooks. A note approved during the 24 hours still shows only after them.                                                                                                                                                                                                                                      | R8                                          |
+| Caps                            | A comment is at most 1,000 characters. Display the 50 newest eligible cook rows, together with “Showing the 50 newest cook ratings.” when older rows are omitted.                                                                                                                                                               | R4; ADA-43                                  |
+| Source unpublished              | A saved copy with an entry shows the entry, its status and "Delete feedback". No new entry can be made.                                                                                                                                                                                                                         | R4 (R3-4)                                   |
+| A hide and the account          | Hiding a note or a whole entry returns the account to held. Its other published notes stay up. One later approval restores it.                                                                                                                                                                                                  | R4 (R3-6)                                   |
+| Did cooks see the form          | Adam asks the invited cooks. No record of page opens is added.                                                                                                                                                                                                                                                                  | R4 (R3-5)                                   |
+| Public section                  | After "Chef's notes"; heading "Cooked by 1 person" / "Cooked by N people"; a line under the title reading "Cooked by N"; notes in quotation marks; a scroll margin on the section; author block headed "From the author"; first name and month on each note.                                                                    | R9, R10                                     |
+| The form                        | Stars, optional note, public-display line, one "Post: I cooked this" button; every state and its wording as in the Pass 2 tables.                                                                                                                                                                                               | R11                                         |
+| Accessibility and small screens | Native radio-button stars, 44 px targets, announced status and errors, the phone layouts in Pass 6.                                                                                                                                                                                                                             | R12                                         |
+| Moderation view                 | One page, three lists, confirm on "Hide whole entry". "Show again" only on moderator-hidden items; a cook-deleted entry is read-only and cannot be restored.                                                                                                                                                                    | R13                                         |
+| Styles                          | Existing tokens and components only.                                                                                                                                                                                                                                                                                            | R14                                         |
+| File arrangement                | One model file, one blueprint, one mail helper, one control component, one moderation view.                                                                                                                                                                                                                                     | R1                                          |
+| Regression tests                | Guest merge keeps `source_recipe_id`; JSON-LD unchanged with no entries; a copy whose source was renamed is found by `source_recipe_id` and gets the control (O6); a copy with no `source_recipe_id` gets none (A4). No test for a deleted source whose slug was reused: it cannot occur (see "Cases that cannot occur" below). | Tests; T6                                   |
+| Moderation view route           | Added to `server/route-manifest.ts`.                                                                                                                                                                                                                                                                                            | A6                                          |
+
+Cases that cannot occur ([Adam, 2026-10-29](https://tasteslikegood.atlassian.net/browse/KAN-356)). The build adds no control path, test or acceptance check for these. Each is blocked by an existing server rule on Backend `dev`; only a direct SQL change by an administrator could produce one.
+
+| Case                                                             | Why it cannot occur                                                                                                                                                                                                           |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A deleted source whose slug was reused by another recipe         | A slug that was ever published is retired for good when its recipe is deleted (`retired_slug`, KAN-288). A `before_flush` guard refuses to give a retired slug to any other recipe on every ORM write path, scripts included. |
+| A saved copy whose `source_recipe_id` points at no recipe        | `source_recipe_id` is a foreign key with `ON DELETE SET NULL` (`models/recipe.py`). Deleting the source clears it, so the copy is the A4 case: no `source_recipe_id`, no control.                                             |
+| A deleted source that is still public                            | A published recipe cannot be deleted; it must be unpublished first (`PUBLISHED_RECIPE_DELETE_ERROR`). With Sprint 12's soft delete (S4) the row stays, but it is not public, so the "Source unpublished" rows apply.          |
+| A saved copy as a feedback target, or copies of copies           | A saved copy can never be published (`SAVED_COPY_PUBLISH_ERROR`), checked against the stored columns, not the payload (RCP-74).                                                                                               |
+| A manually entered, imported or pre-migration recipe as a target | Going public requires the worker-stamped `origin = "generated"` and a finished status (`_gate_publish_transition`, KAN-329; `MANUAL_RECIPE_UNPUBLISHABLE_ERROR`), so these cannot become public.                              |
+
+Planned after Phase 1 is live (Adam, 2026-10-29; not in this build). Phase 1 is built for the app as it works today: an author may unpublish or delete their own published recipe, and the "Source unpublished" rows cover what cooks then see. Once feedback is running, Adam expects to extend the canonical-recipe lock to published recipes that other cooks have saved and left feedback on, at least once a recipe has three non-author entries (enough for `aggregateRating` in the JSON-LD). After that change, an author who deletes such a recipe removes it from their own cookbook and removes, or is offered to remove, their name as author; the public page, its slug and its feedback stay. That change gets its own ticket and design. Phase 1 should not block it: keep entries keyed to the public recipe's id, not to the author's account.
 
 Open:
 
@@ -1091,7 +1127,7 @@ Scope Challenge result: scope accepted as-is. Reality rows:
 
 ```
 Public /r/<slug>
-  "Cooked this? Add your feedback"  href=/?feedback=<slug>
+  "Cooked this? Sign in to add your feedback"  href=/?feedback=<slug>
         |
         v
 SPA ssrEntryGuard  (src/guards/ssr-entry.guard.ts, beside ?save=)
@@ -1155,7 +1191,7 @@ Dispositions: none needed.
 
 Codex (`gpt-6-astra`, plan-review role) read the build spec, decisions R7 to R16 and the Phase 1 text at commit `a9f7ac3`, read-only; HEAD did not move during the run. It returned three findings and recommended revising before the build. Each was checked against the code and each holds. All three are the correct implementation of behaviour Adam already approved (R8, R15, E2), so none needed a new question.
 
-- **O6** `[P1] (confidence: 8/10) src/services/ssr-entry.service.ts:134-138`: the existing-copy lookup is `find(matchesSlug(normalizedSlug, 'sourceSlug')) ?? find(matchesSlug(normalizedSlug, 'slug'))`, then `existing ?? null`. A copy saved before its source was renamed keeps the old `sourceSlug`, so `?feedback=<new-slug>` would not find it and could not open the form. Required for R15: fetch the public recipe (already done at `:116`), then find the cook's copy by `sourceRecipeId` equal to that recipe's id (the field exists on SPA rows, `src/recipe.types.ts:71`, hydrated in `src/utils/recipe-row.ts`), or the author's own recipe by id. The slug lookup stays for the ordinary Save toast. Correction to the build spec's regression row: a copy whose source was renamed still carries `source_recipe_id` and **is** eligible; only a copy with no `source_recipe_id`, or whose source was deleted, gets no control (A4).
+- **O6** `[P1] (confidence: 8/10) src/services/ssr-entry.service.ts:134-138`: the existing-copy lookup is `find(matchesSlug(normalizedSlug, 'sourceSlug')) ?? find(matchesSlug(normalizedSlug, 'slug'))`, then `existing ?? null`. A copy saved before its source was renamed keeps the old `sourceSlug`, so `?feedback=<new-slug>` would not find it and could not open the form. Required for R15: fetch the public recipe (already done at `:116`), then find the cook's copy by `sourceRecipeId` equal to that recipe's id (the field exists on SPA rows, `src/recipe.types.ts:71`, hydrated in `src/utils/recipe-row.ts`), or the author's own recipe by id. The slug lookup stays for the ordinary Save toast. Correction to the build spec's regression row: a copy whose source was renamed still carries `source_recipe_id` and **is** eligible; only a copy with no `source_recipe_id` gets no control (A4). A copy whose source was deleted is that same case: the foreign key clears `source_recipe_id` (2026-10-29 note; see "Cases that cannot occur").
 - **O7** `[P2] (confidence: 8/10) Backend/blueprints/auth_api_bp.py:432-434`: the E2 cancel branch must first compare the callback's `state` with `session["state"]`, as the token exchange does, before it clears anything. With no match it refuses as today (400); with a match it clears `state` and `code_verifier` and redirects to `/?auth=cancelled`. Tests for missing, mismatched and replayed state. Folded into E2.
 - **O8** `[P2] (confidence: 8/10) design R8`: R8's approved build note says that signing in from the cancel toast "opens it at the form". R15 deletes the intent on cancel, and `AuthService.login()` keeps no destination. Required: the toast's sign-in action writes a fresh `{feedback: slug}` intent (or navigates to `/?feedback=<slug>`) before starting sign-in. Test the whole chain: cancel, guest save, toast sign-in, merged copy keeps `source_recipe_id`, form opens.
 

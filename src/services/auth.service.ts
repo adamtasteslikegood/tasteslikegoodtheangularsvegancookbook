@@ -45,6 +45,8 @@ export class AuthService {
   static readonly SESSION_STORAGE_KEY = SESSION_STORAGE_KEY;
 
   currentUser: WritableSignal<User | null> = signal(null);
+  private readonly generation = signal(0);
+  readonly sessionGeneration = this.generation.asReadonly();
 
   /** True while we're checking auth status on startup */
   authLoading: WritableSignal<boolean> = signal(true);
@@ -104,7 +106,7 @@ export class AuthService {
   private clearStaleAuthenticatedSession(reason: string) {
     if (shouldClearStaleAuthenticatedSession(this.currentUser())) {
       console.log(`${reason} — clearing cached authenticated session`);
-      this.currentUser.set(null);
+      this.replaceSession(null);
       localStorage.removeItem(this.STORAGE_KEY_SESSION);
     }
   }
@@ -131,7 +133,7 @@ export class AuthService {
       if (data.authenticated) {
         cleanOAuthSuccessUrl();
         const user = buildAuthenticatedUserFromCheck(data, this.getLocalSession());
-        this.currentUser.set(user);
+        this.replaceSession(user);
         this.saveLocalSession(user);
         return true;
       }
@@ -180,7 +182,7 @@ export class AuthService {
       // If Flask is unreachable, still clear local state
     }
 
-    this.currentUser.set(null);
+    this.replaceSession(null);
     localStorage.removeItem(this.STORAGE_KEY_SESSION);
     resetRecipeViewTracking();
   }
@@ -207,7 +209,7 @@ export class AuthService {
     const existing = this.getLocalSession();
     const action = resolveGuestSessionEnsure(existing, this.authLoading());
     if (action === 'restore' && existing) {
-      this.currentUser.set(existing);
+      this.replaceSession(existing);
       return;
     }
     if (action === 'defer') {
@@ -216,7 +218,7 @@ export class AuthService {
     }
 
     const guestUser = createGuestUser();
-    this.currentUser.set(guestUser);
+    this.replaceSession(guestUser);
     this.saveLocalSession(guestUser);
   }
 
@@ -340,6 +342,11 @@ export class AuthService {
 
   // ─── Internal: localStorage persistence ───────────────────────
 
+  private replaceSession(user: User | null) {
+    this.generation.update((n) => n + 1);
+    this.currentUser.set(user);
+  }
+
   private updateUserRecord(user: User) {
     this.currentUser.set(user);
     this.saveLocalSession(user);
@@ -352,7 +359,7 @@ export class AuthService {
   private loadLocalSession() {
     const user = readSessionFromStorage(this.STORAGE_KEY_SESSION, true);
     if (user) {
-      this.currentUser.set(user);
+      this.replaceSession(user);
     }
   }
 

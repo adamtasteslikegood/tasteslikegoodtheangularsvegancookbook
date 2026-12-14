@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Local checkouts on this machine routinely lag `origin`, and parallel agent sessions (other machines, cloud sessions, routines) may already be working the same area. Skipping these checks has repeatedly produced duplicate fixes and conflicting branches. Run them at session start, and again immediately before creating any branch or worktree:
 
-1. **Fetch, always.** `git fetch origin --prune && git submodule update --init Backend && git -C Backend fetch --prune`. Initializing the submodule first ensures `git -C Backend fetch` never fails on a partial or fresh checkout. `Backend` is the only _required_ submodule — `alirez-claude-skills` and `gemstack` are optional skill collections; do not force-init them. `git status` alone never contacts the remote — do not trust it for freshness.
+1. **Fetch, always.** `git fetch origin --prune && git submodule update --init Backend && git -C Backend fetch --prune`. Initializing the submodule first ensures `git -C Backend fetch` never fails on a partial or fresh checkout. `Backend` is the only _required_ submodule — `alirez-claude-skills` is an optional skill collection; do not force-init it. `git status` alone never contacts the remote — do not trust it for freshness.
 2. **Check divergence.** `scripts/git/ahead-behind.sh --base dev . Backend` shows ahead/behind for the repo and `Backend/` in one shot (`--base dev` pins the comparison to `dev` regardless of either repo's default branch; naming `. Backend` explicitly skips the optional submodules, which may be uninitialized). Step 1 must run first: against an _uninitialized_ `Backend/` the script does not fail — it silently reports the parent repo's branches under the Backend heading. Fallback: `git log --oneline dev..origin/dev`, repeated as `git -C Backend log --oneline dev..origin/dev`. If local `dev` is behind, fast-forward it with `git switch dev && git pull --ff-only` (never merge — `--ff-only` aborts rather than create an accidental merge commit). In a secondary worktree, `git switch dev` fails when `dev` is checked out elsewhere — that's fine: skip the fast-forward and just branch from `origin/dev`. Base every new branch on the remote tip, not the local branch: `git switch -c fix/<topic> origin/dev`.
 3. **Map the task onto the repo, then scan in-flight work.** First identify which files/areas the task will touch. Then look for anyone already there: `gh pr list --state open` here, `gh pr list -R adamtasteslikegood/tasteslikegood.com --state open` for Backend, `git branch -r --sort=-committerdate | head` for fresh unmerged branches, and `git log --oneline -10 origin/dev -- <paths>` for recent landings in those areas. Read anything that overlaps — it may already solve part of the task, supersede it, or be about to conflict. Surface overlaps to Adam and build on the in-flight work instead of duplicating it.
 4. **Check cross-session context.** Jira (KAN/RCP) and Confluence are the source of truth across agents, machines, and sessions. Skim the PM briefing and the latest entries under Confluence → Agent Session Logs for related work in flight or recent decisions that constrain the task.
@@ -82,10 +82,10 @@ For docs-only or config-only changes, `npm run format:check` is sufficient — t
 
 ## Project
 
-**Vegangenius Chef** — vegan recipe generator and personal cookbook app. Users generate recipes via Google Gemini (`gemini-3.8-flash`), get AI food photos via Gemini image generation (`gemini-nano-banana-2.1`, Nano Banana 2.1), and manage cookbooks. Auth via Google OAuth or guest (localStorage).
+**Tasteslikegood** — vegan recipe generator and personal cookbook app. Users generate recipes via Google Gemini (`gemini-3.8-flash`), get AI food photos via Gemini image generation (`gemini-nano-banana-2.1`, Nano Banana 2.1), and manage cookbooks. Auth via Google OAuth or guest (localStorage). The Google OAuth consent/app-branding label is registered as **VeganGenius Chef**; keep that exact casing in Google-facing configuration even though it is not the product name.
 
 - **Production:** `https://www.tasteslikegood.org` (canonical host; apex `tasteslikegood.org` 301-redirects to `www`)
-- **Version:** See `package.json` `version` field (currently v0.6.0)
+- **Version:** See `package.json` `version` field
 - **Other agents:** See `AGENTS.md` for OpenCode / non-Claude agent instructions
 
 ## Commands
@@ -161,6 +161,10 @@ To ship a Backend change:
 
 **Do not use `git submodule update --remote Backend`** — `.gitmodules` tracks `dev`, so `--remote` resolves to Backend `dev`'s tip and always blocks train-verify Station 3.
 
+**Keep cookbook `dev` pointing at Backend `dev`.** When a Backend PR lands on Backend `dev`, open a cookbook PR into `dev` (e.g. branch `chore/update-dev-backend-pointer`) that pins the new SHA (`git -C Backend checkout <sha> && git add Backend`). This keeps the default staging inputs aligned; the deploy-staging workflow may instead target another cookbook branch, whose Backend pointer must be checked before the run. A cookbook-only staging run can keep the existing pointer when no Backend change is intended. No check enforces this yet. Every production release still promotes Backend `dev` → `main`; a `dev` pointer update never replaces that promotion. If Backend `dev` first needs current `main`, back-sync `main` → `dev` before promotion. RUNBOOK step 4 then pins Backend `main`'s own SHA for production.
+
+**Both repos are public.** Never push a spec, commit or PR text that describes how to exploit something not yet fixed in production; that detail goes in Jira until the fix is deployed.
+
 **The full ordered procedure is @scripts/release/RUNBOOK.md**, driven by `scripts/release/train-run.sh`.
 
 ## Commit and push cadence
@@ -178,6 +182,7 @@ Every PR you author, work on or wait on is yours until it merges, without being 
 - **Persist non-trivial review insights to GitHub Discussions** (category Ideas), linking the PR.
 - **Never write a bot's command text in a comment, not even in backticks.** Say "DocBot's approval command" instead (KAN-310).
 - **Sign replies posted on Adam's behalf** with a final line: _Replied by Claude on Adam's behalf_
+- **Comment progress on GitHub issues at every milestone** (fix merged, promoted, pinned, released, verified), not only at close.
 - **Loop until merged.** Surface calls only Adam can make, and note on the thread that they await him.
 
 ## Database migrations
@@ -229,7 +234,7 @@ npm run pm:daemon:status     # check if daemon is alive
 
 ## Non-obvious patterns
 
-- **Rate limiter** uses Valkey for distributed state. GH #163/#162 are FIXED (2026-04-15). Live concerns are Flask-side: IAM token-refresh (Backend #247) and response-cache lost in merge `07123c2` (KAN-151).
+- **Rate limiter** uses Valkey for distributed state. GH #163/#162 are FIXED (2026-04-15).
 - **AI model names** — API entries carry `models/` prefix; `Backend/config.py` uses bare IDs. Both forms in active use. The model choice itself is **settled**: `gemini-3.8-flash` (text; moved from `gemini-3.7-flash` on 2026-09-28, KAN-282) and `gemini-nano-banana-2.1` (images, Nano Banana 2.1; moved from `gemini-3-pro-image` on 2026-10-28, KAN-487: Nano Banana 2 won a side-by-side test on staging, and 2.1 is its stable successor) — both GA, both verified on the live API surface, and pinned in `cloudbuild.yaml`. Since v0.5.0 the pinned Backend (`d43b58f`, via Backend #323) defaults `Backend/config.py` to the same pair, so the pins are belt-and-braces rather than load-bearing: an unset env var no longer yields an older model. Keep the pins and the defaults moving together. There is no GA Gemini 3.x _Pro_ text model, so `gemini-3.1-pro-preview` is not an alternative: it is a preview model, and preview-model retirement is what took production down when Imagen 4.0 was withdrawn. Do not propose reverting either.
 - **Backend submodule** — remote: `adamtasteslikegood/tasteslikegood.com`, tracked branch `dev`. Always check for open Backend PRs and unsynced commits before backend work or releases.
 - **gbrain and Backend** — Backend indexed as separate source `gstack-code-backend`; queries need `--source gstack-code-backend` or they silently miss. Never run `/sync-gbrain` from inside `Backend/`.
