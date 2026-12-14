@@ -653,6 +653,42 @@ describe('KitchenComponent routable cookbooks (KAN-321)', () => {
       expect(auth.deleteRecipe).toHaveBeenCalledWith('r-1');
     });
 
+    it.each([401, 404])(
+      'does not claim a signed-in Keep deletion succeeded on HTTP %s',
+      async (status) => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({}, { status })));
+        const { kitchen, auth, injector } = await openCopyDialog();
+        await kitchen.confirmDeleteRecipe();
+
+        expect(auth.deleteRecipe).not.toHaveBeenCalled();
+        expect(injector.get(FeedbackService).remove).not.toHaveBeenCalled();
+        expect(kitchen.showDeleteConfirmation()).toBe(true);
+        expect(kitchen.deleteSignInRequired()).toBe(status === 401);
+        expect(kitchen.deleteError()).toMatch(
+          status === 401 ? /session expired/i : /could not confirm/i
+        );
+      }
+    );
+
+    it.each(['switched account', 'renewed session'] as const)(
+      'does not apply a late Keep deletion locally after a %s',
+      async (change) => {
+        let finish!: (response: Response) => void;
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(() => new Promise((resolve) => (finish = resolve)))
+        );
+        const { kitchen, auth, user } = await openCopyDialog();
+        const deleting = kitchen.confirmDeleteRecipe();
+        if (change === 'switched account') user.update((u) => ({ ...u!, id: 'user-2' }));
+        else auth.sessionGeneration.update((n) => n + 1);
+        finish(Response.json({}));
+        await deleting;
+
+        expect(auth.deleteRecipe).not.toHaveBeenCalled();
+      }
+    );
+
     it.each([
       { kind: 'none' },
       { kind: 'ok', state: { role: 'cook', entry: null } },

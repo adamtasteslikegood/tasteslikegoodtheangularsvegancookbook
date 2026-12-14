@@ -565,6 +565,7 @@ export class KitchenComponent {
         const outcome = await this.persistenceService.deleteRecipe(r.id);
         if (!this.isCurrentDeleteDialog(dialog)) return;
         if (!outcome.ok) {
+          if ('signInRequired' in outcome) this.jointDeleteIssue.set('sign-in');
           this.deleteError.set(outcome.message);
           return;
         }

@@ -44,6 +44,7 @@ export {
 
 type JointDeleteFailure = 'sign-in' | 'not-copy' | 'feedback-changed' | 'unconfirmed' | 'failed';
 type JointDeleteOutcome = { ok: true } | { ok: false; reason: JointDeleteFailure };
+type RecipeDeleteOutcome = DeleteOutcome | { ok: false; message: string; signInRequired: true };
 
 /**
  * PersistenceService — hybrid persistence layer for Phase IV.
@@ -211,15 +212,30 @@ export class PersistenceService {
    * so the toggle that would unpublish it is unreachable. That is exactly how
    * the zucchini poppers page was stranded.
    */
-  async deleteRecipe(recipeId: string): Promise<DeleteOutcome> {
+  async deleteRecipe(recipeId: string): Promise<RecipeDeleteOutcome> {
     const user = this.auth.currentUser();
     if (!user) return { ok: false, message: DELETE_SYNC_FAILURE };
+    const generation = this.auth.sessionGeneration();
 
     let outcome: DeleteOutcome;
     try {
       const res = await this._fetch(`/api/recipes/${encodeURIComponent(recipeId)}`, {
         method: 'DELETE',
       });
+      if (res.status === 401) {
+        return {
+          ok: false,
+          signInRequired: true,
+          message: 'Your session expired. Sign in with Google to delete the saved copy.',
+        };
+      }
+      if (isSignedIn(user) && res.status === 404) {
+        return {
+          ok: false,
+          message:
+            'Could not confirm the copy was deleted. Refresh Kitchen or sign in again to check.',
+        };
+      }
       outcome = await interpretDeleteResponse(res);
     } catch (err) {
       console.warn(`[PersistenceService] deleteRecipe failed for ${recipeId}:`, err);
@@ -227,7 +243,7 @@ export class PersistenceService {
     }
 
     // Soft-delete locally (recycle bin); the backend hard-deletes (KAN-290).
-    if (outcome.ok) this.auth.deleteRecipe(recipeId);
+    if (outcome.ok && this.isSameSession(user.id, generation)) this.auth.deleteRecipe(recipeId);
     return outcome;
   }
 
@@ -250,10 +266,7 @@ export class PersistenceService {
       });
       switch (res.status) {
         case 200:
-          if (
-            this.auth.currentUser()?.id === user?.id &&
-            this.auth.sessionGeneration() === generation
-          ) {
+          if (this.isSameSession(user?.id, generation)) {
             this.auth.deleteRecipe(recipeId);
           }
           return { ok: true };
@@ -274,6 +287,12 @@ export class PersistenceService {
     } catch {
       return { ok: false, reason: 'unconfirmed' };
     }
+  }
+
+  private isSameSession(accountId: string | undefined, generation: number): boolean {
+    return (
+      this.auth.currentUser()?.id === accountId && this.auth.sessionGeneration() === generation
+    );
   }
 
   async checkSavedCopy(
