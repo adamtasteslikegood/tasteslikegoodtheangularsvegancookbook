@@ -8,8 +8,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [0.8.0] - 2026-12-14
 
-Backend `main` is pinned at `5c5405fb5ee17a8130cf1924957d3ade8bfb54c7`,
-with the same Backend tree verified on `staging-v0.8.6-beta`.
+Backend `main` is pinned at `a44089518de2522508e3ce20f5dc58c627e4770f`.
+Its tree, `a7d4056025ca26f96507f756dbb6e344c44ee67b`, matches the Backend
+verified on `staging-v0.8.7-beta`.
 
 ### Added
 
@@ -39,10 +40,18 @@ with the same Backend tree verified on `staging-v0.8.6-beta`.
 - Malformed recipe JSON and invalid OAuth cancellation state return JSON 400
   (KAN-426, KAN-356).
 - Signed-in feedback reads are private and not cached (KAN-356).
+- Deleting a saved copy keeps its feedback by default. If the cook opts to
+  delete both, the server does so in one transaction and rejects a stale
+  retry rather than deleting newer feedback (KAN-356).
+- When a session expires, feedback and Kitchen prompt for Google sign-in
+  instead of hiding the feedback panel or proceeding with a stale delete
+  (KAN-356).
+- Both the HTML and Markdown privacy policies describe in-app moderation
+  and state that feedback notification email is off at launch (KAN-356).
 
-## [0.8.7-beta] - staging candidate, 2026-12-14
+## [0.8.7-beta] - staging, 2026-12-14
 
-Prepares `staging-v0.8.7-beta` with Backend `dev` pinned at
+Deployed to staging as `staging-v0.8.7-beta`, with Backend `dev` pinned to
 `54d1e92c3a39cade4c7b498fa157cf1d49fe2c36`. This does not deploy production.
 
 - Deleting a saved copy keeps its feedback by default. If the cook opts to
