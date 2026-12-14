@@ -8,9 +8,9 @@ Read [`README.md`](./README.md) for _why_ the tooling is split the way it is.
 This file is _what to do, in order_.
 
 - **Driver:** [`train-run.sh`](./train-run.sh) walks these steps interactively and
-  checks them off. It stops before every mutating step and prints the state it is
-  about to act on. Use it. This document is the reference it implements, and the
-  fallback when you are doing something the driver does not cover.
+  checks them off. Use it for preparation and status, but **do not use it to
+  open the cookbook `dev → main` release PR**. Follow the manual gate and PR
+  steps in step 6.
 - **Gate:** After the pin PR lands on cookbook `dev`, the strict verifier
   (`train-verify.sh --for-release`) must exit 0 before opening the cookbook
   `dev → main` release PR. `pr-gate.yml` also requires it on `main`-targeting PRs.
@@ -165,6 +165,11 @@ approval before running the strict release check.
 
 ### 6. Cookbook `dev` → `main` — this is the release
 
+> **Do not open this PR from the driver's `RELEASE` prompt.** It only runs
+> `train-verify.sh --no-fetch` in non-strict mode, even though its generated PR
+> body claims `--for-release` passed. Neither that claim nor the later CI check
+> is evidence that strict verification passed **before opening** the PR.
+
 After the pin PR merges, use a clean cookbook checkout. Fetch `dev` and check
 out that exact tip, including the Backend commit recorded in its gitlink:
 
@@ -172,17 +177,21 @@ out that exact tip, including the Backend commit recorded in its gitlink:
 git fetch origin --prune &&
   git switch --detach origin/dev &&
   git submodule update --init --checkout Backend &&
+  worktree_status=$(git status --porcelain --ignore-submodules=none) &&
+  test -z "$worktree_status" &&
   ./scripts/release/train-verify.sh --for-release &&
-  test "$(git rev-parse HEAD)" = "$(git rev-parse origin/dev)"
+  test "$(git rev-parse HEAD)" = "$(git rev-parse origin/dev)" &&
+  git rev-parse HEAD
 ```
 
-Continue only if the verifier exits 0 and the checkout still matches the
-fetched `origin/dev` (the verifier fetches again). If `dev` moves before the
-release, confirm its contents and repeat the check on the new tip. The driver's
-“stations clean” uses the non-strict mode and does not replace this gate.
+Stop if the checkout or submodule is dirty, the verifier exits nonzero, or the
+checkout no longer matches `origin/dev` (the verifier fetches again). If `dev`
+moves, confirm its contents and repeat the check on the new tip before
+proceeding.
 
-Only then open the release PR. After review and required checks (including the
-strict CI gate) pass, merge the approved head with Adam's approval:
+Only then open the release PR manually and verify its head is the SHA printed
+above. After review and required checks (including the strict CI gate) pass,
+merge the approved head with Adam's approval:
 
 ```bash
 gh pr create --base main --head dev --title "release: vX.Y.Z — <summary> [KAN-###]"
