@@ -40,6 +40,19 @@ with the same Backend tree verified on `staging-v0.8.6-beta`.
   (KAN-426, KAN-356).
 - Signed-in feedback reads are private and not cached (KAN-356).
 
+## [0.8.7-beta] - staging candidate, 2026-12-14
+
+Prepares `staging-v0.8.7-beta` with Backend `dev` pinned at
+`54d1e92c3a39cade4c7b498fa157cf1d49fe2c36`. This does not deploy production.
+
+- Deleting a saved copy keeps its feedback by default. If the cook opts to
+  delete both, the server does both in one transaction and rejects a retry
+  that would remove newer feedback (KAN-356).
+- An expired session offers Google sign-in rather than hiding the feedback
+  panel or proceeding with a stale delete in Kitchen (KAN-356).
+- Both versions of the privacy policy describe in-app moderation and no
+  notification email at launch (KAN-356).
+
 ## [0.8.6-beta] - staging, 2026-12-11
 
 Deployed to staging as `staging-v0.8.6-beta`, with Backend `dev` pinned to

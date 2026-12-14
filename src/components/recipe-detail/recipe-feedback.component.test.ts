@@ -168,9 +168,10 @@ describe('RecipeFeedbackComponent requests (KAN-356)', () => {
       isGuest: false,
       authProvider: 'google',
     } as User);
+    const sessionGeneration = signal(1);
     const injector = Injector.create({
       providers: [
-        { provide: AuthService, useValue: { currentUser: user, login } },
+        { provide: AuthService, useValue: { currentUser: user, sessionGeneration, login } },
         { provide: FeedbackService, useValue: feedback },
         // The constructor's effect needs a scheduler; these tests drive the
         // component's methods directly and never run change detection.
@@ -184,7 +185,7 @@ describe('RecipeFeedbackComponent requests (KAN-356)', () => {
     const comp = runInInjectionContext(injector, () => new RecipeFeedbackComponent());
     const recipe = signal(recipeFor('pub-a'));
     Object.defineProperty(comp, 'recipe', { value: recipe });
-    return { comp, recipe, login };
+    return { comp, recipe, login, user, sessionGeneration };
   };
 
   const settle = async () => {
@@ -282,6 +283,58 @@ describe('RecipeFeedbackComponent requests (KAN-356)', () => {
     comp.retryLoad();
     await settle();
     expect(load).toHaveBeenCalledTimes(2);
+    expect(comp.view()).toBe('form');
+  });
+
+  it.each([false, true])('offers Google sign-in on 401 (author: %s)', async (author) => {
+    const login = vi.fn().mockResolvedValue(undefined);
+    const { comp, recipe, user } = create({ load: async () => ({ kind: 'signed-out' }) }, login);
+    if (author) recipe.set({ id: 'pub-a', is_public: true } as Recipe);
+    comp.retryLoad();
+    await settle();
+
+    expect(comp.view()).toBe('sign-in-required');
+    expect(user()?.id).toBe('u-1');
+    comp.signIn();
+    expect(login).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a 404 hidden instead of offering sign-in or retry', async () => {
+    const { comp } = create({ load: async () => ({ kind: 'none' }) });
+    comp.retryLoad();
+    await settle();
+    expect(comp.view()).toBe('hidden');
+  });
+
+  it.each(['target', 'account', 'same-account renewal'])(
+    'drops a late 401 after a change of %s, even before the effect runs',
+    async (change) => {
+      let finish!: (result: unknown) => void;
+      const { comp, recipe, user, sessionGeneration } = create({
+        load: () => new Promise((resolve) => (finish = resolve)),
+      });
+      comp.retryLoad();
+      if (change === 'target') recipe.set(recipeFor('pub-b'));
+      if (change === 'account') user.update((u) => ({ ...u!, id: 'u-2' }));
+      if (change === 'same-account renewal') sessionGeneration.update((n) => n + 1);
+      const latest = user();
+      finish({ kind: 'signed-out' });
+      await settle();
+
+      expect(comp.loading()).toBe(true);
+      expect(comp.view()).not.toBe('sign-in-required');
+      expect(user()).toBe(latest);
+    }
+  );
+
+  it('accepts a load across library updates for the same session', async () => {
+    let finish!: (result: unknown) => void;
+    const { comp, user } = create({ load: () => new Promise((resolve) => (finish = resolve)) });
+    comp.retryLoad();
+    user.update((u) => ({ ...u!, savedRecipes: [recipeFor('pub-b')] }));
+    finish({ kind: 'ok', state: state({ target_id: 'pub-a' }) });
+    await settle();
+
     expect(comp.view()).toBe('form');
   });
 });
