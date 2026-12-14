@@ -185,16 +185,23 @@ describe('FeedbackService', () => {
     expect(await service().post('p1', 3, '')).toEqual({ kind: 'error' });
   });
 
+  it('preserves a signed-out result for both feedback writes', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(401, {})));
+
+    expect(await service().post('p1', 3, '')).toEqual({ kind: 'signed-out' });
+    expect(await service().remove('p1')).toEqual({ kind: 'signed-out' });
+  });
+
   it('treats a delete of an entry already gone as done', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
     fetchMock.mockResolvedValueOnce(response(200, {}));
-    expect(await service().remove('p1')).toBe(true);
+    expect(await service().remove('p1')).toEqual({ kind: 'deleted' });
     fetchMock.mockResolvedValueOnce(response(404, {}));
-    expect(await service().remove('p1')).toBe(true);
+    expect(await service().remove('p1')).toEqual({ kind: 'deleted' });
     fetchMock.mockResolvedValueOnce(response(500, {}));
-    expect(await service().remove('p1')).toBe(false);
+    expect(await service().remove('p1')).toEqual({ kind: 'error' });
   });
 
   it('is a moderator only when /api/auth/me says so, and never for a guest (R2)', async () => {

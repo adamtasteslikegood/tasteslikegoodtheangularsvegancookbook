@@ -46,6 +46,7 @@ describe('SsrEntryService feedback flow', () => {
             ready: Promise.resolve(),
             ensureGuestSession: vi.fn(),
             login,
+            sessionGeneration: () => 1,
             currentUser: () =>
               opts.signedIn
                 ? { isGuest: false, authProvider: 'google', savedRecipes: opts.savedRecipes ?? [] }
@@ -168,6 +169,41 @@ describe('SsrEntryService feedback flow', () => {
     await service.handleAuth();
 
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('returns to the source-ID-only copy once without saving another copy', async () => {
+    store.set('tlg.feedbackIntent', '{"version":1,"recipeId":"copy-1","targetId":"pub-1"}');
+    const { service, navigate, saveRecipeDetailed } = setup({
+      signedIn: true,
+      savedRecipes: [{ id: 'copy-1', sourceRecipeId: 'pub-1' }],
+    });
+
+    await service.handleAuth();
+    await service.handleAuth();
+
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(['/recipe', 'copy-1'], {
+      fragment: 'feedback',
+    });
+    expect(saveRecipeDetailed).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    '{"version":1,"recipeId":"../elsewhere","targetId":"pub-1"}',
+    '{"version":1,"recipeId":"some-other-copy","targetId":"pub-1"}',
+    '{"version":1,"recipeId":"copy-1","targetId":"wrong-target"}',
+    '{"version":2,"recipeId":"copy-1","targetId":"pub-1"}',
+  ])('consumes an invalid or mismatched copy intent without navigating: %s', async (intent) => {
+    store.set('tlg.feedbackIntent', intent);
+    const { service, navigate, saveRecipeDetailed } = setup({
+      signedIn: true,
+      savedRecipes: [{ id: 'copy-1', sourceRecipeId: 'pub-1' }],
+    });
+
+    await service.handleAuth();
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(saveRecipeDetailed).not.toHaveBeenCalled();
+    expect(store.has('tlg.feedbackIntent')).toBe(false);
   });
 
   // E2 + R8: cancelled at Google. Save as a guest and offer sign-in once more.
