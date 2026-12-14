@@ -6,11 +6,11 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
-## [0.8.0] - 2026-12-14
+## [0.8.8] - 2026-12-14
 
 Backend `main` is pinned at `a44089518de2522508e3ce20f5dc58c627e4770f`.
 Its tree, `a7d4056025ca26f96507f756dbb6e344c44ee67b`, matches the Backend
-verified on `staging-v0.8.7-beta`.
+verified on `staging-v0.8.8-beta`.
 
 ### Added
 
@@ -53,10 +53,12 @@ verified on `staging-v0.8.7-beta`.
 - Both the HTML and Markdown privacy policies describe in-app moderation
   and state that feedback notification email is off at launch (KAN-356).
 
-## [0.8.8-beta] - staging candidate, 2026-12-14
+## [staging-v0.8.8-beta] - staging, 2026-12-14
 
-Prepares `staging-v0.8.8-beta` without changing the Backend `main` pin
-`a44089518de2522508e3ce20f5dc58c627e4770f` or enabling email.
+Deployed to staging as `staging-v0.8.8-beta`, with Backend `main` pinned at
+`a44089518de2522508e3ce20f5dc58c627e4770f`. The immutable staging tag retains
+its original `0.8.0` package metadata. No production deployment or email
+configuration change.
 
 - Scope moderation and feedback results to the current session, and offer
   Google sign-in when a feedback write returns 401. Return to the saved
