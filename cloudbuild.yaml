@@ -414,7 +414,7 @@ steps:
   # runs ingress=internal-and-cloud-load-balancing, so run.app 404s from the
   # Cloud Build default pool and probing it would red every release build
   # (decision D2, 2026-08-11).
-  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+  - name: docker.io/library/python:3.13-bookworm@sha256:24350ce1cdf71fde4eb3d42047cb2e822b461d9ec32308138e0fec7d450c4135
     id: 'Verify Valkey Health'
     waitFor: ['Deploy Express Frontend']
     entrypoint: bash
