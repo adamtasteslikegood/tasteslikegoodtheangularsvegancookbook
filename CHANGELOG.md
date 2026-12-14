@@ -6,9 +6,99 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
-## [0.8.5-beta] - staging candidate, not deployed yet
+## [0.8.8] - 2026-12-14
 
-Prepared for staging as `staging-v0.8.5-beta`, with Backend `dev` pinned to
+Backend `main` is pinned at `a44089518de2522508e3ce20f5dc58c627e4770f`.
+Its tree, `a7d4056025ca26f96507f756dbb6e344c44ee67b`, matches the Backend
+verified on `staging-v0.8.8-beta`.
+
+### Added
+
+- Recipe Feedback Phase 1: leave a star rating and an optional comment from a
+  saved copy of a public recipe. The public page shows eligible cooks' stars,
+  first names and months, even without comments. The author has a separate
+  block; the public average starts at three cooks (KAN-356).
+- Moderators can review held comments, look up feedback by recipe, and hide
+  the comment or the whole entry. Held or removed text is replaced by a
+  notice; hiding the whole entry removes its rating from the count and
+  average. The moderator list comes from Secret Manager; notification email
+  stays disabled (KAN-356).
+
+### Changed
+
+- Public recipe bylines and Recipe JSON-LD keep the Google-derived author
+  name instead of the classic brand override (KAN-434, deferred).
+- Cookbook dependencies: Angular 22.3.2, ioredis 6.1.1, Vite 8.4.2,
+  google-auth-library 11.4.0, Secret Manager 8.1.0, globals 17.15.0, css-what
+  8.1.0, and the lint group (`@typescript-eslint/eslint-plugin` 8.75.0 and
+  Prettier 3.10.2).
+- Backend build and CI dependencies: Black 26.12.0, the uv export image
+  0.13.14, and setup-uv v10.4.2.
+
+### Fixed
+
+- Malformed recipe JSON and invalid OAuth cancellation state return JSON 400
+  (KAN-426, KAN-356).
+- Signed-in feedback reads are private and not cached (KAN-356).
+- Deleting a saved copy keeps its feedback by default. If the cook opts to
+  delete both, the server does so in one transaction and rejects a stale
+  retry rather than deleting newer feedback (KAN-356).
+- When a session expires, feedback and Kitchen prompt for Google sign-in
+  instead of hiding the feedback panel or proceeding with a stale delete
+  (KAN-356). This also covers submitting or deleting feedback on the recipe
+  page, with sign-in returning to eligible saved copies even without a slug.
+- Feedback responses and moderator queues stay scoped to the current
+  session. The rating choices fit narrow phones, and moderator disclosure
+  and lookup controls are easier to use from the keyboard (KAN-356).
+- Both the HTML and Markdown privacy policies describe in-app moderation
+  and state that feedback notification email is off at launch (KAN-356).
+
+## [staging-v0.8.8-beta] - staging, 2026-12-14
+
+Deployed to staging as `staging-v0.8.8-beta`, with Backend `main` pinned at
+`a44089518de2522508e3ce20f5dc58c627e4770f`. The immutable staging tag retains
+its original `0.8.0` package metadata. No production deployment or email
+configuration change.
+
+- Scope moderation and feedback results to the current session, and offer
+  Google sign-in when a feedback write returns 401. Return to the saved
+  recipe's feedback after sign-in, including eligible copies without a slug.
+- Fit five star choices at 320 px and clarify the moderator disclosure,
+  lookup focus, and submit controls (KAN-356).
+
+## [0.8.7-beta] - staging, 2026-12-14
+
+Deployed to staging as `staging-v0.8.7-beta`, with Backend `dev` pinned to
+`54d1e92c3a39cade4c7b498fa157cf1d49fe2c36`. This does not deploy production.
+
+- Deleting a saved copy keeps its feedback by default. If the cook opts to
+  delete both, the server does both in one transaction and rejects a retry
+  that would remove newer feedback (KAN-356).
+- An expired session offers Google sign-in rather than hiding the feedback
+  panel or proceeding with a stale delete in Kitchen (KAN-356).
+- Both versions of the privacy policy describe in-app moderation and no
+  notification email at launch (KAN-356).
+
+## [0.8.6-beta] - staging, 2026-12-11
+
+Deployed to staging as `staging-v0.8.6-beta`, with Backend `dev` pinned to
+`73c8fad65d5df1ca45eeb93dc71ba036366019fb`.
+
+- Public recipes show each eligible cook's stars, first name and month, even
+  without a comment. Held or removed comments show a short notice instead of
+  their text. Hiding a whole review removes its rating and row. The 50 newest
+  cook ratings are shown; the average still starts at three cooks (KAN-356).
+- The feedback form now labels the optional text field “Comment (optional)”.
+- Cookbook dependency updates: Angular 22.3.2, ioredis 6.1.1, Vite 8.4.2,
+  google-auth-library 11.4.0, Secret Manager 8.1.0, globals 17.15.0, css-what
+  8.1.0, and the lint group (`@typescript-eslint/eslint-plugin` 8.75.0 and
+  Prettier 3.10.2).
+- Backend build and CI updates: Black 26.12.0, the uv export image 0.13.14,
+  and setup-uv v10.4.2.
+
+## [0.8.5-beta] - staging, 2026-12-11
+
+Deployed to staging as `staging-v0.8.5-beta`, with Backend `dev` pinned to
 `6b6fb36aa7eaddb5d65ecda46843dd031682636e`. Compared with `staging-v0.8.4-beta`,
 authenticated feedback reads now return `Cache-Control: private, no-store`
 on the owner and moderator endpoints (Backend #516, KAN-356). The cookbook UI

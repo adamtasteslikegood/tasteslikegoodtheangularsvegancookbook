@@ -49,7 +49,10 @@ export type FeedbackPost =
   | { kind: 'posted'; entry: FeedbackEntry }
   | { kind: 'not-public' }
   | { kind: 'exists'; entry: FeedbackEntry | null }
+  | { kind: 'signed-out' }
   | { kind: 'error' };
+
+export type FeedbackDelete = { kind: 'deleted' | 'signed-out' | 'error' };
 
 export type ModerationAction = 'approve' | 'reject' | 'hide-note' | 'hide-entry' | 'show-again';
 
@@ -90,6 +93,10 @@ export const FEEDBACK_INTENT_KEY = 'tlg.feedbackIntent';
 export const NOTE_MAX_LENGTH = 1000;
 
 const SLUG_RE = /^[a-z0-9-]+$/;
+const RECIPE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+type RecipeFeedbackIntent = { recipeId: string; targetId: string };
+type FeedbackIntent = string | RecipeFeedbackIntent;
 
 /** A slug the guard may act on, lowercased, or null. Same rule as `?save=`. */
 export function normalizeFeedbackSlug(value: unknown): string | null {
@@ -99,16 +106,17 @@ export function normalizeFeedbackSlug(value: unknown): string | null {
 }
 
 /** Remember which recipe "Add feedback" was for, across the Google round trip. */
-export function storeFeedbackIntent(slug: string, storage?: Storage): void {
+export function storeFeedbackIntent(intent: FeedbackIntent, storage?: Storage): void {
+  const payload = typeof intent === 'string' ? { feedback: intent } : { version: 1, ...intent };
   try {
-    (storage ?? sessionStorage).setItem(FEEDBACK_INTENT_KEY, JSON.stringify({ feedback: slug }));
+    (storage ?? sessionStorage).setItem(FEEDBACK_INTENT_KEY, JSON.stringify(payload));
   } catch {
     // Private mode or a full quota: the cook lands on the home page instead.
   }
 }
 
 /** Read the intent once and delete it, so it can never fire twice. */
-export function takeFeedbackIntent(storage?: Storage): string | null {
+export function takeFeedbackIntent(storage?: Storage): FeedbackIntent | null {
   let raw: string | null;
   try {
     const store = storage ?? sessionStorage;
@@ -119,8 +127,23 @@ export function takeFeedbackIntent(storage?: Storage): string | null {
   }
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as { feedback?: unknown };
-    return normalizeFeedbackSlug(parsed?.feedback);
+    const parsed = JSON.parse(raw) as {
+      feedback?: unknown;
+      version?: unknown;
+      recipeId?: unknown;
+      targetId?: unknown;
+    } | null;
+    if (parsed?.version === undefined) return normalizeFeedbackSlug(parsed?.feedback);
+    if (
+      parsed?.version === 1 &&
+      typeof parsed.recipeId === 'string' &&
+      typeof parsed.targetId === 'string' &&
+      RECIPE_ID_RE.test(parsed.recipeId) &&
+      RECIPE_ID_RE.test(parsed.targetId)
+    ) {
+      return { recipeId: parsed.recipeId, targetId: parsed.targetId };
+    }
+    return null;
   } catch {
     return null;
   }
@@ -230,6 +253,7 @@ export class FeedbackService {
         body: JSON.stringify({ stars, note: note.trim() || null }),
         signal: AbortSignal.timeout(WRITE_TIMEOUT_MS),
       });
+      if (res.status === 401) return { kind: 'signed-out' };
       const body = await readJson(res);
       if (res.ok && body?.['entry']) {
         return { kind: 'posted', entry: body['entry'] as FeedbackEntry };
@@ -245,17 +269,17 @@ export class FeedbackService {
     }
   }
 
-  /** True when the entry is gone (or was already gone). */
-  async remove(targetId: string): Promise<boolean> {
+  async remove(targetId: string): Promise<FeedbackDelete> {
     try {
       const res = await fetch(`/api/feedback/${encodeURIComponent(targetId)}`, {
         method: 'DELETE',
         credentials: 'include',
         signal: AbortSignal.timeout(WRITE_TIMEOUT_MS),
       });
-      return res.ok || res.status === 404;
+      if (res.status === 401) return { kind: 'signed-out' };
+      return { kind: res.ok || res.status === 404 ? 'deleted' : 'error' };
     } catch {
-      return false;
+      return { kind: 'error' };
     }
   }
 

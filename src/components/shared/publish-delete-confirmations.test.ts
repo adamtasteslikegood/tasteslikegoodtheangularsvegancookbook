@@ -89,8 +89,15 @@ describe('PersistenceService.deleteRecipe ordering', () => {
   // The real service registers an effect() in its constructor, so call the
   // method against a minimal `this` instead (same reason as interpretSaveResponse).
   const run = (fetchImpl: () => Promise<unknown>) => {
-    const auth = { currentUser: () => ({ savedRecipes: [] }), deleteRecipe: vi.fn() };
-    const self = { auth, _fetch: vi.fn(fetchImpl) };
+    const auth = {
+      currentUser: () => ({ id: 'u1', savedRecipes: [] }),
+      deleteRecipe: vi.fn(),
+      sessionGeneration: () => 0,
+    };
+    const self = Object.assign(Object.create(PersistenceService.prototype), {
+      auth,
+      _fetch: vi.fn(fetchImpl),
+    });
     const call = PersistenceService.prototype.deleteRecipe.call(
       self as unknown as PersistenceService,
       'r1'
