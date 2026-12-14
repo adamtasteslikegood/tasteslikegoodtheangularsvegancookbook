@@ -553,13 +553,13 @@ describe('KitchenComponent routable cookbooks (KAN-321)', () => {
       return fixture;
     }
 
-    it('offers Google sign-in on lookup 401 without clearing the account or blocking Keep', async () => {
+    it('requires Google sign-in before deleting after a lookup 401 without clearing the account', async () => {
       const { kitchen, user, auth } = await openCopyDialog(async () => ({ kind: 'signed-out' }));
       const before = user();
       expect(kitchen.deleteSignInRequired()).toBe(true);
       expect(kitchen.deleteFeedbackTarget()).toBeNull();
       expect(kitchen.deleteFeedbackCheckFailed()).toBe(false);
-      expect(kitchen.canConfirmDelete()).toBe(true);
+      expect(kitchen.canConfirmDelete()).toBe(false);
       await kitchen.signInForDelete();
       expect(auth.login).toHaveBeenCalledOnce();
       expect(user()).toBe(before);

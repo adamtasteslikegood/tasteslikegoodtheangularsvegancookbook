@@ -304,7 +304,7 @@ export class KitchenComponent {
       this.recheckingDeletedCopy() ||
       this.deleteFeedbackChecking() ||
       this.deleteFeedbackChanged() ||
-      (this.jointDeleteIssue() === 'sign-in' && this.deleteFeedbackToo())
+      this.deleteSignInRequired()
     ) {
       return false;
     }
