@@ -7,6 +7,7 @@ import { buildSavedRecipeFromPublic } from './public-recipe.mapper';
 import type { Recipe } from '../recipe.types';
 import { saveOutcomeForAnalytics, trackRecipeSaved } from '../utils/analytics';
 import {
+  feedbackTargetId,
   isSignedIn,
   normalizeFeedbackSlug,
   storeFeedbackIntent,
@@ -95,10 +96,7 @@ export class SsrEntryService {
     // device (or one whose local blob predates the slug-column sync) is
     // otherwise invisible and gets saved again. Bounded so a hanging API
     // degrades to the old local-only check instead of blocking the save.
-    await Promise.race([
-      this.persistence.firstSyncSettled,
-      new Promise<void>((resolve) => setTimeout(resolve, 8_000)),
-    ]);
+    await this.waitForLibrary();
 
     const saved = this.auth.currentUser()?.savedRecipes ?? [];
 
@@ -236,8 +234,29 @@ export class SsrEntryService {
   /** Back from Google with `?auth=success`: honour a pending feedback intent once. */
   async handleAuth(): Promise<void> {
     await this.auth.ready;
-    const slug = takeFeedbackIntent();
-    if (slug && isSignedIn(this.auth.currentUser())) await this.openAtFeedback(slug);
+    const intent = takeFeedbackIntent();
+    if (!intent) return;
+    const user = this.auth.currentUser();
+    if (!isSignedIn(user)) return;
+    if (typeof intent === 'string') {
+      await this.openAtFeedback(intent);
+      return;
+    }
+    const generation = this.auth.sessionGeneration();
+    await this.waitForLibrary();
+    const current = this.auth.currentUser();
+    if (
+      current?.id !== user?.id ||
+      !isSignedIn(current) ||
+      generation !== this.auth.sessionGeneration()
+    )
+      return;
+    const saved = current?.savedRecipes ?? [];
+    const exact = saved.find((r) => r.id === intent.recipeId);
+    if (exact && feedbackTargetId(exact) !== intent.targetId) return;
+    const candidates = exact ? [exact] : saved.filter((r) => r.sourceRecipeId === intent.targetId);
+    const recipe = candidates.length === 1 ? candidates[0] : null;
+    if (recipe) await this.router?.navigate(['/recipe', recipe.id], { fragment: 'feedback' });
   }
 
   /**
@@ -246,7 +265,7 @@ export class SsrEntryService {
    */
   async handleAuthCancelled(): Promise<void> {
     const slug = takeFeedbackIntent();
-    if (!slug) return;
+    if (typeof slug !== 'string') return;
     const saved = await this.saveOrFind(slug, true);
     if (!saved) return;
     this.toast.show(
@@ -277,5 +296,17 @@ export class SsrEntryService {
     const recipe = await this.saveOrFind(slug, true);
     if (!recipe || !this.router) return;
     await this.router.navigate(['/recipe', recipe.id], { fragment: 'feedback' });
+  }
+
+  private async waitForLibrary(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.persistence.firstSyncSettled,
+        new Promise<void>((resolve) => (timer = setTimeout(resolve, 8_000))),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }

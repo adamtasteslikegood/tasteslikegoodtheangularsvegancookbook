@@ -185,6 +185,7 @@ describe('RecipeFeedbackComponent requests (KAN-356)', () => {
     const comp = runInInjectionContext(injector, () => new RecipeFeedbackComponent());
     const recipe = signal(recipeFor('pub-a'));
     Object.defineProperty(comp, 'recipe', { value: recipe });
+    comp.resetFor(null, false);
     return { comp, recipe, login, user, sessionGeneration };
   };
 
@@ -209,32 +210,112 @@ describe('RecipeFeedbackComponent requests (KAN-356)', () => {
   });
 
   it('does not reload the old recipe after a delete that finished late', async () => {
-    let finish!: (v: boolean) => void;
+    let finish!: (v: unknown) => void;
     const load = vi.fn();
     const { comp, recipe } = create({
-      remove: vi.fn(() => new Promise<boolean>((r) => (finish = r))),
+      remove: vi.fn(() => new Promise((r) => (finish = r))),
       load,
     });
     const deleting = comp.confirmDelete();
     recipe.set(recipeFor('pub-b'));
-    finish(true);
+    finish({ kind: 'deleted' });
     await deleting;
     expect(load).not.toHaveBeenCalledWith('pub-a');
   });
 
   it("leaves the new recipe's delete confirmation open after a late delete", async () => {
-    let finish!: (v: boolean) => void;
+    let finish!: (v: unknown) => void;
     const { comp, recipe } = create({
-      remove: vi.fn(() => new Promise<boolean>((r) => (finish = r))),
+      remove: vi.fn(() => new Promise((r) => (finish = r))),
       load: vi.fn(),
     });
     const deleting = comp.confirmDelete();
     recipe.set(recipeFor('pub-b'));
     comp.confirmingDelete.set(true);
-    finish(true);
+    finish({ kind: 'deleted' });
     await deleting;
     expect(comp.confirmingDelete()).toBe(true);
   });
+
+  it.each(['account', 'session generation'])(
+    'ignores prior write completions after a %s change on the same recipe',
+    async (change) => {
+      let finishPost!: (v: unknown) => void;
+      let finishDelete!: (v: unknown) => void;
+      const load = vi.fn().mockResolvedValue({ kind: 'none' });
+      const { comp, user, sessionGeneration } = create({
+        post: () => new Promise((r) => (finishPost = r)),
+        remove: () => new Promise((r) => (finishDelete = r)),
+        load,
+      });
+      comp.state.set(state());
+      comp.stars.set(4);
+      const posting = comp.post();
+      const deleting = comp.confirmDelete();
+
+      if (change === 'account') user.update((u) => ({ ...u!, id: 'u-2' }));
+      else sessionGeneration.update((n) => n + 1);
+      const current = state({ first_name: 'Current' });
+      comp.state.set(current);
+      comp.confirmingDelete.set(true);
+      comp.note.set('Current draft');
+      finishPost({ kind: 'posted', entry: entry({ id: 12 }) });
+      finishDelete({ kind: 'deleted' });
+      await Promise.all([posting, deleting]);
+
+      expect(comp.state()).toBe(current);
+      expect(comp.confirmingDelete()).toBe(true);
+      expect(comp.note()).toBe('Current draft');
+      expect(load).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['account', 'session generation'])(
+    'hides the old entry and delete dialog as soon as the %s changes',
+    async (change) => {
+      const post = vi.fn().mockResolvedValue({ kind: 'error' });
+      const remove = vi.fn().mockResolvedValue({ kind: 'error' });
+      const { comp, user, sessionGeneration } = create({ post, remove });
+      comp.state.set(state({ entry: entry({ id: 12 }), role: 'author' }));
+      comp.stars.set(4);
+      comp.note.set('Prior draft');
+      comp.confirmingDelete.set(true);
+      expect(comp.view()).toBe('entry');
+      expect(comp.isAuthor()).toBe(true);
+
+      if (change === 'account') user.update((u) => ({ ...u!, id: 'u-2' }));
+      else sessionGeneration.update((n) => n + 1);
+
+      expect(comp.view()).toBe('loading');
+      expect(comp.showDeleteConfirmation()).toBe(false);
+      expect(comp.isAuthor()).toBe(false);
+      await comp.post();
+      await comp.confirmDelete();
+      expect(post).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['post', 'confirmDelete'] as const)(
+    'offers sign-in when %s returns signed-out and retains the current in-memory draft',
+    async (operation) => {
+      const { comp } = create({
+        post: async () => ({ kind: 'signed-out' }),
+        remove: async () => ({ kind: 'signed-out' }),
+        load: async () => ({ kind: 'none' }),
+      });
+      comp.state.set(state());
+      comp.stars.set(4);
+      comp.note.set('Cooked it today');
+      await comp[operation]();
+
+      expect(comp.view()).toBe('sign-in-required');
+      expect(comp.state()).toBeNull();
+      expect(comp.error()).toBeNull();
+      expect(comp.stars()).toBe(4);
+      expect(comp.note()).toBe('Cooked it today');
+    }
+  );
 
   it('drops a load for the old recipe after moving to one with no feedback target', async () => {
     let finish!: (v: unknown) => void;
@@ -270,6 +351,26 @@ describe('RecipeFeedbackComponent requests (KAN-356)', () => {
     }
   });
 
+  it('remembers an eligible copy that has a source ID but no slug', () => {
+    const setItem = vi.fn();
+    vi.stubGlobal('sessionStorage', { setItem });
+    try {
+      const login = vi.fn().mockResolvedValue(undefined);
+      const { comp, recipe } = create({}, login);
+      recipe.update((r) => ({ ...r, sourceSlug: undefined }));
+
+      comp.signIn();
+
+      expect(login).toHaveBeenCalledOnce();
+      expect(setItem).toHaveBeenCalledWith(
+        'tlg.feedbackIntent',
+        '{"version":1,"recipeId":"copy-pub-a","targetId":"pub-a"}'
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('offers a retry when loading fails, and loads again on Try again', async () => {
     const load = vi
       .fn()
@@ -289,7 +390,10 @@ describe('RecipeFeedbackComponent requests (KAN-356)', () => {
   it.each([false, true])('offers Google sign-in on 401 (author: %s)', async (author) => {
     const login = vi.fn().mockResolvedValue(undefined);
     const { comp, recipe, user } = create({ load: async () => ({ kind: 'signed-out' }) }, login);
-    if (author) recipe.set({ id: 'pub-a', is_public: true } as Recipe);
+    if (author) {
+      recipe.set({ id: 'pub-a', is_public: true } as Recipe);
+      comp.resetFor(null, false);
+    }
     comp.retryLoad();
     await settle();
 

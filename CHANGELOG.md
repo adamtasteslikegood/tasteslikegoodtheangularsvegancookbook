@@ -45,9 +45,24 @@ verified on `staging-v0.8.7-beta`.
   retry rather than deleting newer feedback (KAN-356).
 - When a session expires, feedback and Kitchen prompt for Google sign-in
   instead of hiding the feedback panel or proceeding with a stale delete
-  (KAN-356).
+  (KAN-356). This also covers submitting or deleting feedback on the recipe
+  page, with sign-in returning to eligible saved copies even without a slug.
+- Feedback responses and moderator queues stay scoped to the current
+  session. The rating choices fit narrow phones, and moderator disclosure
+  and lookup controls are easier to use from the keyboard (KAN-356).
 - Both the HTML and Markdown privacy policies describe in-app moderation
   and state that feedback notification email is off at launch (KAN-356).
+
+## [0.8.8-beta] - staging candidate, 2026-12-14
+
+Prepares `staging-v0.8.8-beta` without changing the Backend `main` pin
+`a44089518de2522508e3ce20f5dc58c627e4770f` or enabling email.
+
+- Scope moderation and feedback results to the current session, and offer
+  Google sign-in when a feedback write returns 401. Return to the saved
+  recipe's feedback after sign-in, including eligible copies without a slug.
+- Fit five star choices at 320 px and clarify the moderator disclosure,
+  lookup focus, and submit controls (KAN-356).
 
 ## [0.8.7-beta] - staging, 2026-12-14
 
