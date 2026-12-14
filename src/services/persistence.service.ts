@@ -1,5 +1,6 @@
 import { Injectable, effect, signal, untracked, inject } from '@angular/core';
 import { AuthService } from './auth.service';
+import { DELETE_CHECK_TIMEOUT_MS, isSignedIn } from './feedback.service';
 import { Recipe } from '../recipe.types';
 import { Cookbook, User } from '../auth.types';
 import { adoptImagePipelineFields, recipeFromRow, RecipeRow } from '../utils/recipe-row';
@@ -40,6 +41,9 @@ export {
   shouldUndoOptimisticSave,
   shouldWriteCookbookMembership,
 };
+
+type JointDeleteFailure = 'sign-in' | 'not-copy' | 'feedback-changed' | 'unconfirmed' | 'failed';
+type JointDeleteOutcome = { ok: true } | { ok: false; reason: JointDeleteFailure };
 
 /**
  * PersistenceService — hybrid persistence layer for Phase IV.
@@ -225,6 +229,68 @@ export class PersistenceService {
     // Soft-delete locally (recycle bin); the backend hard-deletes (KAN-290).
     if (outcome.ok) this.auth.deleteRecipe(recipeId);
     return outcome;
+  }
+
+  async deleteRecipeAndFeedback(
+    recipeId: string,
+    expectedFeedbackId: number
+  ): Promise<JointDeleteOutcome> {
+    const user = this.auth.currentUser();
+    if (!isSignedIn(user)) return { ok: false, reason: 'sign-in' };
+    const generation = this.auth.sessionGeneration();
+    const query = new URLSearchParams({
+      delete_feedback: 'true',
+      expected_feedback_id: String(expectedFeedbackId),
+    });
+    try {
+      const res = await this._fetch(`/api/recipes/${encodeURIComponent(recipeId)}?${query}`, {
+        method: 'DELETE',
+        redirect: 'error',
+        signal: AbortSignal.timeout(30_000),
+      });
+      switch (res.status) {
+        case 200:
+          if (
+            this.auth.currentUser()?.id === user?.id &&
+            this.auth.sessionGeneration() === generation
+          ) {
+            this.auth.deleteRecipe(recipeId);
+          }
+          return { ok: true };
+        case 400:
+          return { ok: false, reason: 'not-copy' };
+        case 401:
+          return { ok: false, reason: 'sign-in' };
+        case 409: {
+          const body = await res.json().catch(() => null);
+          if (body?.code === 'feedback_changed') return { ok: false, reason: 'feedback-changed' };
+          return { ok: false, reason: 'failed' };
+        }
+        case 500:
+          return { ok: false, reason: 'failed' };
+        default:
+          return { ok: false, reason: 'unconfirmed' };
+      }
+    } catch {
+      return { ok: false, reason: 'unconfirmed' };
+    }
+  }
+
+  async checkSavedCopy(
+    recipeId: string
+  ): Promise<'available' | 'unavailable' | 'sign-in' | 'error'> {
+    try {
+      const res = await this._fetch(`/api/recipes/${encodeURIComponent(recipeId)}`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(DELETE_CHECK_TIMEOUT_MS),
+      });
+      if (res.status === 200) return 'available';
+      if (res.status === 404) return 'unavailable';
+      if (res.status === 401) return 'sign-in';
+      return 'error';
+    } catch {
+      return 'error';
+    }
   }
 
   async restoreRecipe(recipeId: string): Promise<void> {

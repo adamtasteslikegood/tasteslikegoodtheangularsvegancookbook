@@ -1,5 +1,6 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   computed,
   effect,
@@ -28,7 +29,8 @@ import {
 import { DialogFocusDirective } from '../shared/dialog-focus.directive';
 
 /** What the control shows (design "Pass 2" table, R11). */
-export type FeedbackView = 'hidden' | 'guest' | 'loading' | 'load-error' | 'form' | 'entry';
+export type FeedbackView =
+  'hidden' | 'guest' | 'sign-in-required' | 'loading' | 'load-error' | 'form' | 'entry';
 
 /**
  * Which view a loaded state gets. A copy whose source is no longer public and
@@ -126,20 +128,28 @@ const STAR_CHOICES = [1, 2, 3, 4, 5] as const;
         <!-- The panel spans the article like the sections above it; the form
              and text inside keep a readable width. -->
         <div class="max-w-2xl">
-          @switch (view()) {
-            @case ('guest') {
+          @if (view() === 'guest' || view() === 'sign-in-required') {
+            @if (view() === 'sign-in-required') {
+              <p class="text-stone-600 text-base" role="status">
+                Your session expired. Sign in with Google to see your feedback.
+              </p>
+            } @else {
               <p class="text-stone-600 text-base">Feedback is public and needs a Google account.</p>
-              <button
-                type="button"
-                (click)="signIn()"
-                class="mt-4 min-h-[44px] px-5 py-2.5 rounded-lg font-semibold bg-green-700 text-white hover:bg-green-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700 transition-colors"
-              >
-                Sign in to leave feedback
-              </button>
-              @if (error(); as message) {
-                <p role="alert" class="mt-3 text-base text-red-700 font-medium">{{ message }}</p>
-              }
             }
+            <button
+              type="button"
+              (click)="signIn()"
+              class="mt-4 min-h-[44px] px-5 py-2.5 rounded-lg font-semibold bg-green-700 text-white hover:bg-green-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700 transition-colors"
+            >
+              {{
+                view() === 'sign-in-required' ? 'Sign in with Google' : 'Sign in to leave feedback'
+              }}
+            </button>
+            @if (error(); as message) {
+              <p role="alert" class="mt-3 text-base text-red-700 font-medium">{{ message }}</p>
+            }
+          }
+          @switch (view()) {
             @case ('loading') {
               <p class="text-stone-500 text-base" role="status">Loading your feedback…</p>
             }
@@ -371,6 +381,7 @@ export class RecipeFeedbackComponent {
   readonly loading = signal(false);
   /** The last load failed (network or server), so the panel offers a retry. */
   readonly loadFailed = signal(false);
+  readonly signInRequired = signal(false);
   readonly stars = signal<number | null>(null);
   readonly note = signal('');
   readonly sending = signal(false);
@@ -384,7 +395,11 @@ export class RecipeFeedbackComponent {
   private readonly errorLine = viewChild<ElementRef<HTMLElement>>('errorLine');
 
   readonly targetId = computed(() => feedbackTargetId(this.recipe()));
-  readonly signedIn = computed(() => isSignedIn(this.auth.currentUser()));
+  private readonly signedInAccount = computed(() => {
+    const user = this.auth.currentUser();
+    return isSignedIn(user) ? user?.id : null;
+  });
+  readonly signedIn = computed(() => this.signedInAccount() != null);
   readonly isAuthor = computed(() => this.state()?.role === 'author');
 
   readonly view = computed<FeedbackView>(() => {
@@ -395,6 +410,7 @@ export class RecipeFeedbackComponent {
       return this.recipe().sourceRecipeId ? 'guest' : 'hidden';
     }
     if (this.loading()) return 'loading';
+    if (this.signInRequired()) return 'sign-in-required';
     if (this.loadFailed()) return 'load-error';
     return feedbackViewFor(this.state());
   });
@@ -427,10 +443,12 @@ export class RecipeFeedbackComponent {
   private loadSeq = 0;
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => this.loadSeq++);
     effect(() => {
       const target = this.targetId();
-      const signedIn = this.signedIn();
-      untracked(() => this.resetFor(target, signedIn));
+      const account = this.signedInAccount();
+      this.auth.sessionGeneration();
+      untracked(() => this.resetFor(target, account != null));
     });
   }
 
@@ -440,6 +458,7 @@ export class RecipeFeedbackComponent {
     this.loading.set(false);
     this.state.set(null);
     this.loadFailed.set(false);
+    this.signInRequired.set(false);
     this.error.set(null);
     this.notice.set(null);
     // A reused component must not carry a draft or an open delete
@@ -461,17 +480,27 @@ export class RecipeFeedbackComponent {
 
   private async load(target: string) {
     const seq = ++this.loadSeq;
+    const account = this.signedInAccount();
+    const generation = this.auth.sessionGeneration();
+    const isCurrent = () =>
+      seq === this.loadSeq &&
+      target === this.targetId() &&
+      account === this.signedInAccount() &&
+      generation === this.auth.sessionGeneration();
     this.loading.set(true);
     this.loadFailed.set(false);
+    this.signInRequired.set(false);
     const result = await this.feedback.load(target);
-    if (seq !== this.loadSeq) return;
+    if (!isCurrent()) return;
     this.loading.set(false);
     this.state.set(result.kind === 'ok' ? result.state : null);
     this.loadFailed.set(result.kind === 'error');
+    this.signInRequired.set(result.kind === 'signed-out');
     if (result.kind === 'ok' && this.route?.snapshot?.fragment === 'feedback') {
       // Arrived from "Add feedback" (R8): bring the form into view and to the
       // screen reader, after it has rendered.
       setTimeout(() => {
+        if (!isCurrent()) return;
         const el = this.heading()?.nativeElement;
         el?.scrollIntoView({ block: 'start' });
         el?.focus({ preventScroll: true });
