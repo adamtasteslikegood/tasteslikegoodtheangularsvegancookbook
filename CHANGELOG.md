@@ -6,9 +6,43 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
-## [0.8.6-beta] - staging candidate, not deployed yet
+## [0.8.0] - 2026-12-14
 
-Prepared for staging as `staging-v0.8.6-beta`, with Backend `dev` pinned to
+Backend `main` is pinned at `5c5405fb5ee17a8130cf1924957d3ade8bfb54c7`,
+with the same Backend tree verified on `staging-v0.8.6-beta`.
+
+### Added
+
+- Recipe Feedback Phase 1: leave a star rating and an optional comment from a
+  saved copy of a public recipe. The public page shows eligible cooks' stars,
+  first names and months, even without comments. The author has a separate
+  block; the public average starts at three cooks (KAN-356).
+- Moderators can review held comments, look up feedback by recipe, and hide
+  the comment or the whole entry. Held or removed text is replaced by a
+  notice; hiding the whole entry removes its rating from the count and
+  average. The moderator list comes from Secret Manager; notification email
+  stays disabled (KAN-356).
+
+### Changed
+
+- Public recipe bylines and Recipe JSON-LD keep the Google-derived author
+  name instead of the classic brand override (KAN-434, deferred).
+- Cookbook dependencies: Angular 22.3.2, ioredis 6.1.1, Vite 8.4.2,
+  google-auth-library 11.4.0, Secret Manager 8.1.0, globals 17.15.0, css-what
+  8.1.0, and the lint group (`@typescript-eslint/eslint-plugin` 8.75.0 and
+  Prettier 3.10.2).
+- Backend build and CI dependencies: Black 26.12.0, the uv export image
+  0.13.14, and setup-uv v10.4.2.
+
+### Fixed
+
+- Malformed recipe JSON and invalid OAuth cancellation state return JSON 400
+  (KAN-426, KAN-356).
+- Signed-in feedback reads are private and not cached (KAN-356).
+
+## [0.8.6-beta] - staging, 2026-12-11
+
+Deployed to staging as `staging-v0.8.6-beta`, with Backend `dev` pinned to
 `73c8fad65d5df1ca45eeb93dc71ba036366019fb`.
 
 - Public recipes show each eligible cook's stars, first name and month, even
