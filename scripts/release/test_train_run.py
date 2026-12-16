@@ -94,15 +94,26 @@ class ReleaseGateTest(unittest.TestCase):
             gh = fakebin / "gh"
             gh.write_text(
                 '#!/bin/sh\n'
-                'if [ "$1 $2" = "pr view" ]; then git rev-parse origin/dev; '
-                'elif [ "$1 $2" = "pr create" ]; then echo created; else exit 1; fi\n'
+                'if [ "$1 $2" = "pr view" ]; then\n'
+                '  [ "$3" = "https://example.test/pr/1" ] || exit 1\n'
+                '  if [ -f "$TEST_MISMATCH" ]; then echo wrong; else git rev-parse origin/dev; fi\n'
+                'elif [ "$1 $2" = "pr create" ]; then echo https://example.test/pr/1\n'
+                'elif [ "$1 $2" = "pr comment" ]; then printf "%s\\n" "$*" > "$TEST_COMMENT"\n'
+                'else exit 1; fi\n'
             )
             gh.chmod(0o755)
             env["PATH"] = str(fakebin) + os.pathsep + env["PATH"]
+            env["TEST_MISMATCH"] = str(root / "mismatch")
+            env["TEST_COMMENT"] = str(root / "comment")
             rc, output = driver()
             self.assertEqual(rc, 0, output)
-            self.assertIn("created", output)
+            self.assertIn("https://example.test/pr/1", output)
             self.assertIn("tag v1.0.0: not-tagged)", output)
+            pathlib.Path(env["TEST_MISMATCH"]).touch()
+            rc, output = driver()
+            self.assertNotEqual(rc, 0, output)
+            self.assertIn("do not merge", output)
+            self.assertIn("Do not merge", pathlib.Path(env["TEST_COMMENT"]).read_text())
 
 
 if __name__ == "__main__":

@@ -727,12 +727,16 @@ if confirm "RELEASE" "Open the cookbook dev → main release PR? (opening only �
     die "strict release verification failed — no release PR opened"
   [ "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$verified_sha" ] ||
     die "origin/dev changed after verification — no release PR opened"
-  run gh pr create --base main --head dev \
+  pr_url=$(gh pr create --base main --head dev \
     --title "release: v$VERSION [KAN-###]" \
-    --body "Release v$VERSION. Stations clean via train-verify --for-release for $verified_sha. Merging this pushes the tag and deploys." ||
+    --body "Release v$VERSION. Pointer $(git rev-parse --short=12 origin/dev:Backend) (Backend main). Stations clean via train-verify --for-release for $verified_sha. Merging this pushes the tag and deploys.") ||
     die "could not open release PR"
-  [ "$(gh pr view dev --json headRefOid --jq .headRefOid)" = "$verified_sha" ] ||
-    die "release PR head differs from verified $verified_sha — do not merge; reverify"
+  say "$pr_url"
+  if [ "$(gh pr view "$pr_url" --json headRefOid --jq .headRefOid)" != "$verified_sha" ]; then
+    gh pr comment "$pr_url" --body "Do not merge: the PR head could not be confirmed as verified commit $verified_sha. Reverify the current release head before proceeding." ||
+      warn "could not post the verification warning to $pr_url — warn reviewers manually"
+    die "release PR head could not be confirmed as $verified_sha — do not merge; reverify"
+  fi
   state_set 6 "done"
   say ""
   info "Merge it with: gh pr merge <n> --merge     (merge commit; squash is blocked on main)"
