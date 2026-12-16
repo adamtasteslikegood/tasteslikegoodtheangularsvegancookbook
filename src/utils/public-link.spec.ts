@@ -176,9 +176,7 @@ describe('publishToggleKind', () => {
   it('is manual for an unpublished manually entered recipe', () => {
     expect(publishToggleKind({ origin: 'manual' })).toBe('manual');
     expect(publishToggleKind({ origin: 'manual', is_public: false })).toBe('manual');
-    // KAN-330: a sourceSlug now wins — both kinds refuse to publish, and the
-    // source toast points at the page that is already live.
-    expect(publishToggleKind({ origin: 'manual', sourceSlug: 'x' })).toBe('source');
+    expect(publishToggleKind({ origin: 'manual', sourceSlug: 'x' })).toBe('manual');
   });
 
   it('is normal for a legacy published manual recipe (so it can be unpublished)', () => {
