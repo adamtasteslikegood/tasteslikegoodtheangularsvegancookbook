@@ -81,6 +81,8 @@ export const ready = (async () => {
   // RECIPE_WRITE_PAUSE=1 returns 503 for recipe mutations and SPA/agent
   // generation before the body is buffered or proxied. This protects the
   // publish-state audit without pausing recipe reads or agent discovery.
+  // The rate limiters above run first, so a caller over budget gets their
+  // 429 instead.
   app.use('/api', createWritePause());
 
   // ── Input validation for AI endpoints ───────────────────────────

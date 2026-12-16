@@ -50,9 +50,15 @@ beforeEach(async () => {
     'FLASK_BACKEND_URL',
     await listen(
       http.createServer(async (req, res) => {
-        let bytes = 0;
-        for await (const chunk of req) bytes += chunk.length;
-        delivered.push({ path: req.url, bytes });
+        // Record on arrival, so a request Express starts forwarding and then
+        // abandons still shows up in the "nothing reached Flask" assertions.
+        const entry = { path: req.url, bytes: 0 };
+        delivered.push(entry);
+        try {
+          for await (const chunk of req) entry.bytes += chunk.length;
+        } catch {
+          return;
+        }
         res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
       })
     )
