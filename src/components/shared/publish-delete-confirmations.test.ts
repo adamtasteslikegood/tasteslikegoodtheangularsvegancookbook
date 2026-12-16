@@ -302,7 +302,7 @@ describe('dialog templates', () => {
     const src = read('./unpublish-confirm.component.ts');
     expect(src).toContain('Unpublish this recipe anyway');
     expect(src).toMatch(
-      /\(click\)="confirmed\.emit\(\)"\s+\[disabled\]="!acknowledged\(\) \|\| checkingPublication\(\)"/
+      /\(click\)="!checkingPublication\(\) && confirmed\.emit\(\)"\s+\[disabled\]="!acknowledged\(\)"/
     );
   });
 

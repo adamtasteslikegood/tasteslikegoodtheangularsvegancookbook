@@ -1,5 +1,11 @@
 import '@angular/compiler';
-import { Injector, runInInjectionContext, signal } from '@angular/core';
+import {
+  Injector,
+  runInInjectionContext,
+  signal,
+  ɵChangeDetectionScheduler,
+  ɵEffectScheduler,
+} from '@angular/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { AuthService } from '../../services/auth.service';
@@ -34,6 +40,13 @@ function setup(initial = recipe()) {
   const saveRecipe = vi.fn();
   const show = vi.fn();
   const saveRecipeDetailed = vi.fn().mockResolvedValue({ ok: true });
+  const effects = new Set<{ run: () => void }>();
+  const enqueue = (effect: { run: () => void }) => effects.add(effect);
+  const flushEffects = () => {
+    const queued = [...effects];
+    effects.clear();
+    queued.forEach((effect) => effect.run());
+  };
   const persistence = Object.assign(Object.create(PersistenceService.prototype), {
     saveRecipeDetailed,
     publishStateSync: signal('synced'),
@@ -49,11 +62,27 @@ function setup(initial = recipe()) {
       { provide: RecipeStateService, useClass: RecipeStateService },
       { provide: ToastService, useValue: { show } },
       { provide: ModalService, useValue: {} },
+      { provide: ɵChangeDetectionScheduler, useValue: { notify: () => {}, runningTick: false } },
+      {
+        provide: ɵEffectScheduler,
+        useValue: { add: enqueue, schedule: enqueue, remove: effects.delete.bind(effects) },
+      },
     ],
   });
-  const host = runInInjectionContext(injector, () => new (class extends RecipeViewBase {})());
+  const createView = () =>
+    runInInjectionContext(injector, () => new (class extends RecipeViewBase {})());
+  const host = createView();
   host.recipe.set(initial);
-  return { host, currentUser, sessionGeneration, saveRecipe, show, saveRecipeDetailed };
+  return {
+    host,
+    createView,
+    flushEffects,
+    currentUser,
+    sessionGeneration,
+    saveRecipe,
+    show,
+    saveRecipeDetailed,
+  };
 }
 
 const row = (data: Recipe, fields: Record<string, unknown> = {}) =>
@@ -70,6 +99,70 @@ const row = (data: Recipe, fields: Record<string, unknown> = {}) =>
 afterEach(() => vi.unstubAllGlobals());
 
 describe('publish toggle synchronization', () => {
+  it('gives a new view no stale read during a write and rechecks from the new view when it settles', async () => {
+    const initial = recipe();
+    const { host, createView, flushEffects, currentUser, saveRecipeDetailed } = setup(initial);
+    const write = deferred<{ ok: boolean }>();
+    saveRecipeDetailed.mockReturnValueOnce(write.promise);
+    const fetch = vi
+      .fn()
+      .mockImplementation(async () => row(initial, { is_public: true, slug: 'published' }));
+    vi.stubGlobal('fetch', fetch);
+    const publishing = host.togglePublic(initial);
+    host.ngOnDestroy();
+    const nextView = createView();
+    nextView.ngOnInit();
+    flushEffects();
+
+    expect(nextView.publicationStatus()).toBe('pending');
+    expect(fetch).not.toHaveBeenCalled();
+    currentUser.update((user) => ({
+      ...user,
+      savedRecipes: [{ ...initial, is_public: true, slug: 'published' }],
+    }));
+    write.resolve({ ok: true });
+    await publishing;
+    flushEffects();
+    await vi.waitFor(() => expect(nextView.publicationStatus()).toBe('ready'));
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(nextView.recipe()).toMatchObject({ is_public: true, slug: 'published' });
+  });
+
+  it('rejects a pre-write read even if it arrives after the write already settled', async () => {
+    const initial = recipe();
+    const { host, createView, currentUser, saveRecipe } = setup(initial);
+    const stale = deferred<Response>();
+    vi.stubGlobal('fetch', vi.fn().mockReturnValueOnce(stale.promise));
+    const otherView = createView();
+    const reading = otherView.refreshPublication();
+    currentUser.update((user) => ({
+      ...user,
+      savedRecipes: [{ ...initial, is_public: true, slug: 'published' }],
+    }));
+    await host.togglePublic(initial);
+    stale.resolve(row(initial));
+    await reading;
+    expect(otherView.recipe()).toMatchObject({ is_public: true, slug: 'published' });
+    expect(saveRecipe).not.toHaveBeenCalled();
+  });
+
+  it('rechecks after session replacement and clears the old unpublish dialog', async () => {
+    const initial = recipe({ is_public: true, slug: 'published' });
+    const { host, flushEffects, sessionGeneration } = setup(initial);
+    const fetch = vi.fn().mockImplementation(async () => row(initial));
+    vi.stubGlobal('fetch', fetch);
+    host.ngOnInit();
+    flushEffects();
+    await vi.waitFor(() => expect(host.publicationStatus()).toBe('ready'));
+    await host.requestPublishToggle(host.recipe()!);
+    expect(host.unpublishCandidate()).not.toBeNull();
+    sessionGeneration.update((generation) => generation + 1);
+    flushEffects();
+    expect(host.unpublishCandidate()).toBeNull();
+    await vi.waitFor(() => expect(host.publicationStatus()).toBe('ready'));
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
   it('discards a read from a previous session even when the same account signs back in', async () => {
     const initial = recipe();
     const { host, sessionGeneration, saveRecipe, saveRecipeDetailed } = setup(initial);
@@ -283,6 +376,9 @@ describe('publish toggle synchronization', () => {
       expect(template).toContain('Checking publication status…');
       expect(template).toContain('Could not verify publication status');
       expect(template).toContain('[attr.aria-busy]');
+      const publicationSwitch = template.match(/<button[^>]*role="switch"[^>]*>/s)?.[0];
+      expect(publicationSwitch).toContain('[attr.aria-disabled]');
+      expect(publicationSwitch).not.toContain('[disabled]');
     }
   });
 });

@@ -74,9 +74,10 @@ import { DialogFocusDirective } from './dialog-focus.directive';
           </button>
           <button
             type="button"
-            (click)="confirmed.emit()"
-            [disabled]="!acknowledged() || checkingPublication()"
-            class="flex-1 py-3 bg-red-600 text-white font-bold rounded-xl hover:bg-red-700 shadow-lg shadow-red-600/20 disabled:opacity-40 disabled:cursor-not-allowed"
+            (click)="!checkingPublication() && confirmed.emit()"
+            [disabled]="!acknowledged()"
+            [attr.aria-disabled]="!acknowledged() || checkingPublication()"
+            class="flex-1 py-3 bg-red-600 text-white font-bold rounded-xl hover:bg-red-700 shadow-lg shadow-red-600/20 aria-disabled:opacity-40 aria-disabled:cursor-not-allowed"
           >
             Unpublish
           </button>

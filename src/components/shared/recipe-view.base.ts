@@ -44,9 +44,7 @@ export { NOT_GENERATED_PUBLISH_REFUSAL, PublishSyncError, publishFailureMessage 
  * The components keep whatever is genuinely theirs: prompt/generation state on
  * the generator, routing and the cold deep-link fetch on recipe-detail.
  *
- * Uses `inject()` in field initialisers rather than constructor parameters, so
- * subclasses need no constructor boilerplate and no Angular decorator is
- * required here.
+ * The base directive supplies the window-focus listener to both views.
  */
 @Directive({ host: { '(window:focus)': 'refreshPublication()' } })
 export abstract class RecipeViewBase {
@@ -83,20 +81,26 @@ export abstract class RecipeViewBase {
     const user = this.authService.currentUser();
     return user && !user.isGuest && !this.authService.authLoading() ? user.id : undefined;
   });
+  private readonly publicationWrite = computed(() => {
+    const id = this.recipeId();
+    return id ? this.recipeState.publicationWrite(id) : undefined;
+  });
   private readonly publicationSync = signal<{
     recipeId: string;
     accountId: string;
     sessionGeneration: number;
+    write: ReturnType<RecipeStateService['publicationWrite']>;
     status: 'pending' | 'failed' | 'ready';
   } | null>(null);
   private publicationViewActive = false;
-  readonly publishing = signal(false);
+  readonly publishing = computed(() => this.publicationWrite()?.pending ?? false);
   readonly publicationStatus = computed(() => {
     const sync = this.publicationSync();
     return sync &&
       sync.recipeId === this.recipeId() &&
       sync.accountId === this.publishAccountId() &&
-      sync.sessionGeneration === this.authService.sessionGeneration()
+      sync.sessionGeneration === this.authService.sessionGeneration() &&
+      sync.write === this.publicationWrite()
       ? sync.status
       : 'pending';
   });
@@ -108,6 +112,7 @@ export abstract class RecipeViewBase {
         this.recipeId();
         this.publishAccountId();
         this.authService.sessionGeneration();
+        this.publicationWrite();
         untracked(() => {
           this.unpublishCandidate.set(null);
           this.publicationSync.set(null);
@@ -127,10 +132,11 @@ export abstract class RecipeViewBase {
   async refreshPublication() {
     const recipeId = this.recipeId();
     const accountId = this.publishAccountId();
-    if (!recipeId || !accountId || this.publishing()) return;
+    const write = this.publicationWrite();
+    if (!recipeId || !accountId || write?.pending) return;
 
     const sessionGeneration = this.authService.sessionGeneration();
-    const request = { recipeId, accountId, sessionGeneration, status: 'pending' } as const;
+    const request = { recipeId, accountId, sessionGeneration, write, status: 'pending' } as const;
     this.publicationSync.set(request);
     const publication = await this.persistenceService.readRecipePublication(recipeId);
     const current = this.recipe();
@@ -138,7 +144,8 @@ export abstract class RecipeViewBase {
       this.publicationSync() !== request ||
       current?.id !== recipeId ||
       this.publishAccountId() !== accountId ||
-      this.authService.sessionGeneration() !== sessionGeneration
+      this.authService.sessionGeneration() !== sessionGeneration ||
+      this.publicationWrite() !== write
     )
       return;
 
@@ -392,7 +399,11 @@ export abstract class RecipeViewBase {
     // GH #3255 (KAN-143): say why rather than no-op. The template used to hide
     // the reason in a `title` on a `disabled` button — unreachable by keyboard
     // and unreliable on hover — so an unavailable toggle just sat there.
-    if (recipe.is_canonical || this.publishTogglePending()) {
+    if (
+      recipe.is_canonical ||
+      this.publishTogglePending() ||
+      this.recipeState.publicationWrite(recipe.id)?.pending
+    ) {
       this.toastService.show(this.publishToggleTitle(recipe));
       return;
     }
@@ -423,7 +434,7 @@ export abstract class RecipeViewBase {
     // -N suffix), so no client-side guess: the View link appears once the
     // sync merges the server's answer back.
     const updated: Recipe = { ...recipe, is_public: nextState };
-    this.publishing.set(true);
+    this.recipeState.setPublicationWritePending(recipe.id, true);
     if (this.recipe()?.id === recipe.id) {
       this.recipe.set(updated);
     }
@@ -454,8 +465,7 @@ export abstract class RecipeViewBase {
         publishFailureMessage(err instanceof PublishSyncError ? err.refusal : 'sync', nextState)
       );
     } finally {
-      this.publishing.set(false);
-      if (this.publicationViewActive) void this.refreshPublication();
+      this.recipeState.setPublicationWritePending(recipe.id, false);
     }
   }
 

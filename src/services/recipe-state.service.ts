@@ -47,6 +47,15 @@ export class RecipeStateService {
   readonly currentRecipe = signal<Recipe | null>(null);
   readonly generatedImageUrl = signal<string | null>(null);
   readonly isSaved = signal(false);
+  private readonly publicationWrites = signal(new Map<string, { pending: boolean }>());
+
+  publicationWrite(recipeId: string) {
+    return this.publicationWrites().get(recipeId);
+  }
+
+  setPublicationWritePending(recipeId: string, pending: boolean) {
+    this.publicationWrites.update((writes) => new Map(writes).set(recipeId, { pending }));
+  }
 
   /**
    * KAN-376 / KAN-377: whether a recipe's text is being generated.

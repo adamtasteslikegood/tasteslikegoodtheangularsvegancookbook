@@ -192,7 +192,6 @@
                     [attr.aria-checked]="r.is_public"
                     aria-labelledby="public-toggle-label"
                     (click)="requestPublishToggle(r)"
-                    [disabled]="publicationStatus() !== 'ready' || publishing()"
                     [attr.aria-busy]="
                       publicationStatus() === 'pending' || publishing() ? 'true' : null
                     "
@@ -203,7 +202,7 @@
                       publishTogglePending()
                     "
                     [title]="publishToggleTitle(r)"
-                    class="relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none shadow-inner"
+                    class="relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700 shadow-inner"
                     [class.bg-green-600]="r.is_public"
                     [class.bg-stone-300]="!r.is_public"
                     [class.opacity-40]="publishToggleKind(r) !== 'normal' || publishTogglePending()"
