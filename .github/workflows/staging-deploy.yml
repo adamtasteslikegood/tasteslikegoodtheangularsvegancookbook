@@ -205,8 +205,11 @@ jobs:
       # `services update` keeps every env var and secret mapping the service
       # already has; it only adds or replaces the ones named here.
       # Recipe feedback (KAN-356) on staging:
-      #   * BRAND_AUTHOR_USER_IDS=2 — Adam is user 2 in the staging database,
-      #     not 1 as in production (KAN-434).
+      #   * BRAND_AUTHOR_USER_IDS=0 — the brand author name is switched off,
+      #     as in production's cloudbuild.yaml (KAN-434; Adam, 2026-12-06).
+      #     0 is a user id no account has, so every byline is the Google
+      #     account name. It was 2 for the 0.8.1 and 0.8.2 betas: Adam is
+      #     user 2 in the staging database, not 1 as in production.
       #   * FEEDBACK_MODERATOR_EMAILS from FEEDBACK_MODERATOR_EMAILS_STAGING,
       #     a secret because this repo is public. It is both who may moderate
       #     and who gets review email (email stays off). The secret is created
@@ -217,7 +220,7 @@ jobs:
         run: |
           gcloud run services update flask-backend-staging \
             --image="$IMAGE_REGISTRY/flask-backend:${{ steps.tag.outputs.tag }}" \
-            --update-env-vars=BRAND_AUTHOR_USER_IDS=2 \
+            --update-env-vars=BRAND_AUTHOR_USER_IDS=0 \
             --update-secrets=FEEDBACK_MODERATOR_EMAILS=FEEDBACK_MODERATOR_EMAILS_STAGING:latest \
             --region="$REGION" \
             --project="$STAGING_PROJECT" \
