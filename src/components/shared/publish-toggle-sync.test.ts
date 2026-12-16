@@ -30,6 +30,7 @@ function deferred<T>() {
 
 function setup(initial = recipe()) {
   const currentUser = signal({ id: 'owner', isGuest: false, savedRecipes: [initial] });
+  const sessionGeneration = signal(0);
   const saveRecipe = vi.fn();
   const show = vi.fn();
   const saveRecipeDetailed = vi.fn().mockResolvedValue({ ok: true });
@@ -39,7 +40,10 @@ function setup(initial = recipe()) {
   });
   const injector = Injector.create({
     providers: [
-      { provide: AuthService, useValue: { currentUser, authLoading: signal(false), saveRecipe } },
+      {
+        provide: AuthService,
+        useValue: { currentUser, sessionGeneration, authLoading: signal(false), saveRecipe },
+      },
       { provide: PersistenceService, useValue: persistence },
       { provide: GeminiService, useValue: {} },
       { provide: RecipeStateService, useClass: RecipeStateService },
@@ -49,7 +53,7 @@ function setup(initial = recipe()) {
   });
   const host = runInInjectionContext(injector, () => new (class extends RecipeViewBase {})());
   host.recipe.set(initial);
-  return { host, currentUser, saveRecipe, show, saveRecipeDetailed };
+  return { host, currentUser, sessionGeneration, saveRecipe, show, saveRecipeDetailed };
 }
 
 const row = (data: Recipe, fields: Record<string, unknown> = {}) =>
@@ -66,6 +70,23 @@ const row = (data: Recipe, fields: Record<string, unknown> = {}) =>
 afterEach(() => vi.unstubAllGlobals());
 
 describe('publish toggle synchronization', () => {
+  it('discards a read from a previous session even when the same account signs back in', async () => {
+    const initial = recipe();
+    const { host, sessionGeneration, saveRecipe, saveRecipeDetailed } = setup(initial);
+    const inFlight = deferred<Response>();
+    const fetch = vi.fn().mockResolvedValueOnce(row(initial)).mockReturnValueOnce(inFlight.promise);
+    vi.stubGlobal('fetch', fetch);
+    await host.refreshPublication();
+    const request = host.requestPublishToggle(initial);
+    sessionGeneration.update((value) => value + 2);
+    inFlight.resolve(row(initial));
+    await request;
+
+    expect(host.publicationStatus()).toBe('pending');
+    expect(saveRecipe).toHaveBeenCalledTimes(1);
+    expect(saveRecipeDetailed).not.toHaveBeenCalled();
+  });
+
   it('blocks action until verified, then uses the public state and new slug from the server', async () => {
     const initial = recipe();
     const { host, show, saveRecipe, saveRecipeDetailed } = setup(initial);

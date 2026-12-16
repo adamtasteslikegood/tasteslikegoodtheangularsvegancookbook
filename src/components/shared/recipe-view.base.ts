@@ -86,13 +86,17 @@ export abstract class RecipeViewBase {
   private readonly publicationSync = signal<{
     recipeId: string;
     accountId: string;
+    sessionGeneration: number;
     status: 'pending' | 'failed' | 'ready';
   } | null>(null);
   private publicationViewActive = false;
   readonly publishing = signal(false);
   readonly publicationStatus = computed(() => {
     const sync = this.publicationSync();
-    return sync && sync.recipeId === this.recipeId() && sync.accountId === this.publishAccountId()
+    return sync &&
+      sync.recipeId === this.recipeId() &&
+      sync.accountId === this.publishAccountId() &&
+      sync.sessionGeneration === this.authService.sessionGeneration()
       ? sync.status
       : 'pending';
   });
@@ -103,6 +107,7 @@ export abstract class RecipeViewBase {
       () => {
         this.recipeId();
         this.publishAccountId();
+        this.authService.sessionGeneration();
         untracked(() => {
           this.unpublishCandidate.set(null);
           this.publicationSync.set(null);
@@ -124,14 +129,16 @@ export abstract class RecipeViewBase {
     const accountId = this.publishAccountId();
     if (!recipeId || !accountId || this.publishing()) return;
 
-    const request = { recipeId, accountId, status: 'pending' } as const;
+    const sessionGeneration = this.authService.sessionGeneration();
+    const request = { recipeId, accountId, sessionGeneration, status: 'pending' } as const;
     this.publicationSync.set(request);
     const publication = await this.persistenceService.readRecipePublication(recipeId);
     const current = this.recipe();
     if (
       this.publicationSync() !== request ||
       current?.id !== recipeId ||
-      this.publishAccountId() !== accountId
+      this.publishAccountId() !== accountId ||
+      this.authService.sessionGeneration() !== sessionGeneration
     )
       return;
 
