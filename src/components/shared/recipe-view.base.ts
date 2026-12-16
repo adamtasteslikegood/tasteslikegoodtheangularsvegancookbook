@@ -1,4 +1,4 @@
-import { computed, inject, signal } from '@angular/core';
+import { DestroyRef, computed, inject, signal } from '@angular/core';
 import { AuthService } from '../../services/auth.service';
 import { PersistenceService } from '../../services/persistence.service';
 import { GeminiService } from '../../services/gemini.service';
@@ -31,6 +31,25 @@ import {
 } from './recipe-publish-state';
 
 export { NOT_GENERATED_PUBLISH_REFUSAL, PublishSyncError, publishFailureMessage };
+
+/**
+ * KAN-470: the toast for an image that failed after the user left its recipe.
+ * Mirrors the generator's `"X" is ready. Find it in My Kitchen.`
+ */
+export function backgroundImageFailureMessage(recipeName: string | undefined): string {
+  return recipeName
+    ? `Couldn't create the photo for "${recipeName}". Open it to try again.`
+    : "Couldn't create a recipe photo. Open the recipe to try again.";
+}
+
+/** Whether the view that called this (in an injection context) is destroyed. */
+function trackViewLifetime(): { destroyed: boolean } {
+  const state = { destroyed: false };
+  inject(DestroyRef, { optional: true })?.onDestroy(() => {
+    state.destroyed = true;
+  });
+  return state;
+}
 
 /**
  * State and behaviour shared by the two components that render a single recipe
@@ -67,6 +86,14 @@ export abstract class RecipeViewBase {
    * generation continued, so recipe-detail showed neither image nor spinner.
    */
   readonly isImageLoading = this.recipeState.isImageGenerating;
+
+  /**
+   * KAN-470: whether this view still exists. `recipe()` alone cannot say the
+   * recipe is on screen: My Kitchen keeps `currentRecipe` as a cache without
+   * showing it, so after the user leaves, the id still matches.
+   */
+  private readonly view = trackViewLifetime();
+
   servingsMultiplier = signal(1);
   isEditingNotes = signal(false);
   editedNotes = signal('');
@@ -118,8 +145,8 @@ export abstract class RecipeViewBase {
    *                            ┌────────┴────────┐   started it may be gone)
    *                        resolved           rejected
    *                            │                 │
-   *          markImageRegenerated (redo only)  toast, only while still
-   *          local write: ai_image_url         viewing this recipe
+   *          markImageRegenerated (redo only)  toast; names the recipe
+   *          local write: ai_image_url         once the user has left it
    *          API re-read: the fields only
    *          the worker writes  ── KAN-255
    *
@@ -139,6 +166,8 @@ export abstract class RecipeViewBase {
       .catch(() => undefined)
       .then(() => this.geminiService.generateImage(recipeId, opts.regenerate));
     this.recipeState.trackImageGeneration(recipeId, imagePromise);
+    // Kept for the failure toast: by then the recipe may be off screen.
+    const startedOn = this.recipe()?.id === recipeId ? this.recipe() : null;
     try {
       const imageUrl = await imagePromise;
       // Cache-bust: re-generate returns the same canonical URL, so a bare
@@ -163,12 +192,18 @@ export abstract class RecipeViewBase {
       // The 5-min timeout in gemini.service now rejects rather than hanging.
       // Without a toast the spinner just vanishes and the user is left with
       // an "Image not available" placeholder and no explanation.
-      if (this.recipe()?.id === recipeId) {
+      if (!this.view.destroyed && this.recipe()?.id === recipeId) {
         this.toastService.show(
           opts.regenerate
             ? "Couldn't regenerate the image. Please try again."
             : "Couldn't generate the image. You can retry from the recipe page."
         );
+      } else {
+        // KAN-470: the user has left (e.g. for My Kitchen, where the card just
+        // stopped spinning). Name the recipe and offer to open it.
+        const recipe =
+          this.authService.currentUser()?.savedRecipes?.find((r) => r.id === recipeId) ?? startedOn;
+        this.toastService.show(backgroundImageFailureMessage(recipe?.name), recipe ?? null);
       }
     }
   }
