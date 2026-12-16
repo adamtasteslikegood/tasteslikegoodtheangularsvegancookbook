@@ -96,6 +96,26 @@ describe('AuthService auth-check startup behavior', () => {
     vi.unstubAllGlobals();
   });
 
+  it('only advances the session generation for session changes, not library hydration', async () => {
+    const account = { user_id: 'user-123', email: 'chef@example.com', name: 'Chef' };
+    const fetch = vi
+      .fn()
+      .mockImplementation(async () => Response.json({ authenticated: true, ...account }));
+    vi.stubGlobal('fetch', fetch);
+    const auth = new AuthService();
+    await auth.ready;
+
+    const generation = auth.sessionGeneration?.();
+    auth.hydrate(createAuthenticatedUser().savedRecipes, []);
+    expect(auth.sessionGeneration?.()).toBe(generation);
+
+    await auth.checkAuthStatus();
+    expect(auth.sessionGeneration?.()).not.toBe(generation);
+    const renewed = auth.sessionGeneration?.();
+    await auth.logout();
+    expect(auth.sessionGeneration?.()).not.toBe(renewed);
+  });
+
   it('clears cached authenticated session when backend returns authenticated: false', async () => {
     const cachedUser = createAuthenticatedUser();
     localStorage.setItem(AuthService.SESSION_STORAGE_KEY, JSON.stringify(cachedUser));

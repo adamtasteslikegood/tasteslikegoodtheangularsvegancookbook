@@ -1,11 +1,14 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
+import { AuthService } from '../../services/auth.service';
 import {
   FeedbackService,
   formatDay,
+  isSignedIn,
   parseServerTime,
   type ModerationAction,
   type ModerationLists,
+  type ModerationLookup,
   type ModerationRow,
 } from '../../services/feedback.service';
 
@@ -52,6 +55,9 @@ export function rowStateLine(row: ModerationRow): string | null {
   return null;
 }
 
+const FOCUS_RING =
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700';
+
 const RESULT_WORDS: Record<ModerationAction, string> = {
   approve: 'Approved.',
   reject: 'Rejected.',
@@ -75,7 +81,7 @@ const RESULT_WORDS: Record<ModerationAction, string> = {
         Feedback to review
       </h2>
 
-      @switch (status()) {
+      @switch (view()) {
         @case ('loading') {
           <p role="status" class="text-stone-500">Loading…</p>
         }
@@ -118,10 +124,15 @@ const RESULT_WORDS: Record<ModerationAction, string> = {
               </ul>
             }
 
-            <details class="mb-8">
+            <details class="group mb-8">
               <summary
-                class="cursor-pointer text-xl font-bold text-stone-800 min-h-[44px] flex items-center"
+                class="cursor-pointer list-none [&::-webkit-details-marker]:hidden text-xl font-bold text-stone-800 min-h-[44px] flex items-center gap-2 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700"
               >
+                <span
+                  aria-hidden="true"
+                  class="inline-block w-4 text-base text-stone-500 transition-transform group-open:rotate-90"
+                  >▶</span
+                >
                 Hidden and deleted ({{ l.hidden_and_deleted.length }})
               </summary>
               @if (l.hidden_and_deleted.length === 0) {
@@ -132,6 +143,79 @@ const RESULT_WORDS: Record<ModerationAction, string> = {
                     <ng-container *ngTemplateOutlet="rowTpl; context: { $implicit: row }" />
                   }
                 </ul>
+              }
+            </details>
+
+            <details class="group mb-8">
+              <summary
+                class="cursor-pointer list-none [&::-webkit-details-marker]:hidden text-xl font-bold text-stone-800 min-h-[44px] flex items-center gap-2 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700"
+              >
+                <span
+                  aria-hidden="true"
+                  class="inline-block w-4 text-base text-stone-500 transition-transform group-open:rotate-90"
+                  >▶</span
+                >
+                Find approved notes and star ratings
+              </summary>
+              <form class="my-2" (submit)="$event.preventDefault(); lookUp(slugInput.value)">
+                <label for="feedback-recipe-slug" class="block font-semibold">Recipe slug</label>
+                <p id="feedback-slug-help" class="text-stone-600 text-sm">
+                  Enter the part of the recipe address after /r/.
+                </p>
+                <div class="mt-2 flex flex-col sm:flex-row gap-2">
+                  <input
+                    #slugInput
+                    id="feedback-recipe-slug"
+                    aria-describedby="feedback-slug-help"
+                    required
+                    maxlength="255"
+                    class="w-full sm:flex-1 min-w-0 min-h-[44px] px-3 rounded-lg border border-stone-300 text-stone-800 text-base focus:outline-none focus:ring-2 focus:ring-green-600"
+                  />
+                  <button
+                    type="submit"
+                    [disabled]="lookupStatus() === 'loading' || busy() !== null"
+                    [class]="secondaryButton"
+                  >
+                    Find feedback
+                  </button>
+                </div>
+              </form>
+              @switch (lookupStatus()) {
+                @case ('loading') {
+                  <p role="status">Looking up feedback…</p>
+                }
+                @case ('refused') {
+                  <p role="status">This lookup is for feedback moderators.</p>
+                }
+                @case ('error') {
+                  <p role="status">Could not find feedback. Try again.</p>
+                }
+                @case ('ready') {
+                  @if (lookupPageError()) {
+                    <p role="status">Could not load older feedback. Try again.</p>
+                  }
+                  @if (lookupPage(); as page) {
+                    @if (page.entries.length === 0) {
+                      <p role="status">No matching feedback for this recipe.</p>
+                    } @else {
+                      <ul class="divide-y divide-stone-200 border-y border-stone-200">
+                        @for (row of page.entries; track row.id) {
+                          <ng-container *ngTemplateOutlet="rowTpl; context: { $implicit: row }" />
+                        }
+                      </ul>
+                      @if (page.next_before !== null) {
+                        <button
+                          type="button"
+                          [disabled]="busy() !== null || lookupStatus() === 'loading'"
+                          (click)="lookUp(lookupSlug(), page.next_before)"
+                          [class]="secondaryButton + ' mt-3'"
+                        >
+                          Older feedback
+                        </button>
+                      }
+                    }
+                  }
+                }
               }
             </details>
           }
@@ -226,11 +310,16 @@ const RESULT_WORDS: Record<ModerationAction, string> = {
   `,
   imports: [NgTemplateOutlet],
 })
-export class ModerationComponent implements OnInit {
+export class ModerationComponent {
   private readonly feedback = inject(FeedbackService);
+  private readonly auth = inject(AuthService);
 
   readonly status = signal<'loading' | 'ready' | 'refused' | 'error'>('loading');
   readonly lists = signal<ModerationLists | null>(null);
+  readonly lookupStatus = signal<'idle' | 'loading' | 'ready' | 'refused' | 'error'>('idle');
+  readonly lookupPage = signal<ModerationLookup | null>(null);
+  readonly lookupPageError = signal(false);
+  readonly lookupSlug = signal('');
   /** The result written on a row after an action, kept until reload (R13). */
   readonly results = signal<Record<number, string>>({});
   readonly busy = signal<number | null>(null);
@@ -238,20 +327,96 @@ export class ModerationComponent implements OnInit {
 
   readonly actions = rowActions;
   readonly stateLine = rowStateLine;
+  readonly secondaryButton = `w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-lg font-semibold bg-stone-100 text-stone-800 hover:bg-stone-200 disabled:opacity-50 disabled:cursor-not-allowed ${FOCUS_RING}`;
 
-  ngOnInit() {
+  private readonly account = computed(() => {
+    const user = this.auth.currentUser();
+    return isSignedIn(user) ? (user?.id ?? null) : null;
+  });
+  private readonly session = computed(() =>
+    JSON.stringify([this.account(), this.auth.sessionGeneration()])
+  );
+  private readonly shownFor = signal<string | null>(null);
+  readonly view = computed(() => (this.shownFor() === this.session() ? this.status() : 'loading'));
+
+  private listSeq = 0;
+  private lookupSeq = 0;
+  private actionSeq = 0;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.drop());
+    effect(() => {
+      this.session();
+      this.auth.authLoading();
+      untracked(() => this.syncSession());
+    });
+  }
+
+  syncSession() {
+    this.drop();
+    this.lists.set(null);
+    this.results.set({});
+    this.busy.set(null);
+    this.confirming.set(null);
+    this.lookupStatus.set('idle');
+    this.lookupPage.set(null);
+    this.lookupPageError.set(false);
+    this.lookupSlug.set('');
     void this.reload();
   }
 
+  private drop() {
+    this.listSeq++;
+    this.lookupSeq++;
+    this.actionSeq++;
+  }
+
   async reload() {
+    const seq = ++this.listSeq;
+    const session = this.session();
+    this.shownFor.set(session);
     this.status.set('loading');
+    if (this.auth.authLoading()) return;
+    if (this.account() === null) {
+      this.status.set('refused');
+      return;
+    }
     const result = await this.feedback.moderationLists();
+    if (seq !== this.listSeq || session !== this.session()) return;
     if (result.kind === 'ok') {
       this.lists.set(result.lists);
       this.results.set({});
       this.status.set('ready');
     } else {
       this.status.set(result.kind);
+    }
+  }
+
+  async lookUp(input: string, before: number | null = null) {
+    const slug = input.trim();
+    if (!slug || this.lookupStatus() === 'loading' || this.busy() !== null) return;
+    const session = this.session();
+    if (this.shownFor() !== session) return;
+    const seq = ++this.lookupSeq;
+    const previous = before !== null && slug === this.lookupSlug() ? this.lookupPage() : null;
+    this.lookupSlug.set(slug);
+    this.lookupPageError.set(false);
+    this.lookupStatus.set('loading');
+    const result = await this.feedback.moderationLookup(slug, before);
+    if (seq !== this.lookupSeq || session !== this.session()) return;
+    if (result.kind === 'ok') {
+      this.lookupPage.set(
+        previous
+          ? { ...result.page, entries: [...previous.entries, ...result.page.entries] }
+          : result.page
+      );
+      this.lookupStatus.set('ready');
+    } else if (previous && result.kind === 'error') {
+      this.lookupPageError.set(true);
+      this.lookupStatus.set('ready');
+    } else {
+      this.lookupPage.set(null);
+      this.lookupStatus.set(result.kind);
     }
   }
 
@@ -267,10 +432,14 @@ export class ModerationComponent implements OnInit {
   async run(row: ModerationRow, action: ModerationAction) {
     // One action at a time, so two clicks cannot overlap.
     if (this.busy() !== null) return;
+    const session = this.session();
+    if (this.shownFor() !== session) return;
+    const seq = ++this.actionSeq;
     this.busy.set(row.id);
     this.confirming.set(null);
     try {
       const result = await this.feedback.moderate(row.id, action);
+      if (seq !== this.actionSeq || session !== this.session()) return;
       if (!result.ok) {
         this.results.update((r) => ({ ...r, [row.id]: result.message }));
         return;
@@ -290,9 +459,14 @@ export class ModerationComponent implements OnInit {
             }
           : l
       );
+      this.lookupPage.update((page) =>
+        page
+          ? { ...page, entries: page.entries.map((r) => (r.id === updated.id ? updated : r)) }
+          : page
+      );
       this.results.update((r) => ({ ...r, [row.id]: RESULT_WORDS[action] }));
     } finally {
-      this.busy.set(null);
+      if (seq === this.actionSeq) this.busy.set(null);
     }
   }
 }
