@@ -89,7 +89,14 @@ describe('RecipeViewBase', () => {
 
     const host = runInInjectionContext(injector, () => new Host());
     const authService = injector.get(AuthService);
-    return { host, persistenceSaveRecipe, refreshRecipeFromApi, recipeState, authService };
+    return {
+      host,
+      injector,
+      persistenceSaveRecipe,
+      refreshRecipeFromApi,
+      recipeState,
+      authService,
+    };
   };
 
   it('calls the onPublishDenied hook instead of saving when the user cannot publish', async () => {
@@ -653,6 +660,80 @@ describe('RecipeViewBase', () => {
 
       expect(refreshRecipeFromApi).not.toHaveBeenCalled();
       expect(toastShow).toHaveBeenCalledWith("Couldn't regenerate the image. Please try again.");
+    });
+  });
+
+  // KAN-470: a failure after the user left used to be silent. My Kitchen keeps
+  // `currentRecipe` as a cache, so a leave is a destroyed view, not a new id.
+  describe('image failure after the user has left (KAN-470)', () => {
+    const cornbread = { id: 'r1', name: 'Vegan Cornbread' };
+    const NAMED = `Couldn't create the photo for "Vegan Cornbread". Open it to try again.`;
+
+    const failingHost = (savedRecipes: unknown[] = []) => {
+      // Created up front: the request itself starts a microtask later.
+      let reject!: (err: Error) => void;
+      const image = new Promise<string>((_, r) => {
+        reject = r;
+      });
+      const made = createHost({ savedRecipes, generateImage: () => image });
+      return { ...made, fail: () => reject(new Error('timed out')) };
+    };
+
+    it('names the recipe once its view is destroyed, though the cache still holds it', async () => {
+      const { host, injector, fail, recipeState } = failingHost([cornbread]);
+      host.recipe.set(cornbread as never);
+
+      const inFlight = host.regenerateImage();
+      await Promise.resolve();
+      expect(recipeState.isImagePending('r1')).toBe(true);
+      (injector as unknown as { destroy: () => void }).destroy();
+      fail();
+      await inFlight;
+
+      expect(recipeState.isImagePending('r1')).toBe(false);
+      expect(toastShow).toHaveBeenCalledOnce();
+      expect(toastShow).toHaveBeenCalledWith(NAMED, cornbread);
+    });
+
+    it('names the recipe when the view now shows another one', async () => {
+      const { host, fail } = failingHost();
+      host.recipe.set(cornbread as never);
+
+      const inFlight = host.regenerateImage();
+      host.recipe.set({ id: 'r2', name: 'Other' } as never);
+      fail();
+      await inFlight;
+
+      // Not in savedRecipes: falls back to the recipe the generation started on.
+      expect(toastShow).toHaveBeenCalledWith(NAMED, cornbread);
+    });
+
+    it('keeps the unnamed message while the recipe is still on screen', async () => {
+      const { host, fail } = failingHost([cornbread]);
+      host.recipe.set(cornbread as never);
+
+      const inFlight = host.regenerateImage();
+      fail();
+      await inFlight;
+
+      expect(toastShow).toHaveBeenCalledWith("Couldn't regenerate the image. Please try again.");
+    });
+
+    it('still says something when the recipe cannot be found', async () => {
+      const { host, fail } = failingHost();
+
+      const inFlight = (
+        host as unknown as {
+          runImageGeneration: (id: string, o: { regenerate: boolean }) => Promise<void>;
+        }
+      ).runImageGeneration('r9', { regenerate: false });
+      fail();
+      await inFlight;
+
+      expect(toastShow).toHaveBeenCalledWith(
+        "Couldn't create a recipe photo. Open the recipe to try again.",
+        null
+      );
     });
   });
 });
