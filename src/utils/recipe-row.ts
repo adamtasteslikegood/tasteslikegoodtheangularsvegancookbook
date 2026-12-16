@@ -73,6 +73,14 @@ export function recipeFromRow(payload: RecipeRow | Recipe): Recipe {
   };
 }
 
+export function withoutLegacySelfSource<
+  T extends Pick<Recipe, 'slug' | 'sourceSlug' | 'sourceRecipeId'>,
+>(previousSlug: string | undefined, next: T): T {
+  return previousSlug && !next.slug && !next.sourceRecipeId && next.sourceSlug === previousSlug
+    ? { ...next, sourceSlug: undefined }
+    : next;
+}
+
 /**
  * KAN-330 — the shape a recipe takes in an exported JSON file.
  *
