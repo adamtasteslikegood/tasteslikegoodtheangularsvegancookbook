@@ -22,7 +22,7 @@ jobs:
 
       - name: Run advisory Junie review
         continue-on-error: true
-        uses: JetBrains/junie-github-action@10a6164d170cfd31c608f4d35dac1eac9781e9b9 # v1.10.2
+        uses: JetBrains/junie-github-action@f60c79eda1dd918e659699d43a05966c8956f69a # v1.10.4
         with:
           # KNOWN-BROKEN UPSTREAM (2026-07-20, TAS-2900): every run dies at
           # "Failed to build 'issue.md.junie_standalone'". Reproduced across Junie
