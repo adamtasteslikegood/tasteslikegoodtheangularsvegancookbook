@@ -8,22 +8,24 @@ Read [`README.md`](./README.md) for _why_ the tooling is split the way it is.
 This file is _what to do, in order_.
 
 - **Driver:** [`train-run.sh`](./train-run.sh) walks these steps interactively and
-  checks them off. It stops before every mutating step and prints the state it is
-  about to act on. Use it. This document is the reference it implements, and the
-  fallback when you are doing something the driver does not cover.
-- **Gate:** `train-verify.sh --for-release` must exit 0 before the release PR
-  merges. Since KAN-191 that also runs in `pr-gate.yml` on `main`-targeting PRs,
-  so it blocks rather than merely reports.
+  checks them off. Use it for preparation and status, but **do not use it to
+  open the cookbook `dev → main` release PR**. Follow the manual gate and PR
+  steps in step 6.
+- **Gate:** After the pin PR lands on cookbook `dev`, the strict verifier
+  (`train-verify.sh --for-release`) must exit 0 before opening the cookbook
+  `dev → main` release PR. `pr-gate.yml` also requires it on `main`-targeting PRs.
 
 ---
 
 ## The one-paragraph version
 
-Backend lands on Backend `dev`, gets promoted to Backend `main`, and **only then**
-does the cookbook pin `Backend main`'s own SHA. The version bump and CHANGELOG go
-to cookbook `dev`. Cookbook `dev → main` is the release: merging it pushes the tag,
-and **the tag is what deploys**. Then back-sync both repos. Verify against
-production by content, never by "the merge went green".
+Backend lands on Backend `dev`, gets promoted to Backend `main`, then back-syncs
+to Backend `dev`. A reviewed, green PR to cookbook `dev` then lands the pin to
+Backend `main`'s own SHA, version bump, and CHANGELOG together. Run the strict
+release check on the merged cookbook `dev` before opening `dev → main`.
+Merging that release PR pushes the tag, and **the tag is what deploys**. Then
+back-sync both repos. Verify against production by content, never by "the merge
+went green".
 
 ---
 
@@ -76,14 +78,17 @@ push reaches Cloud Build. This is a lane move.
 ./scripts/release/train-backsync.sh --apply --merge
 ```
 
-The promotion leaves a merge commit on `main` that `dev` lacks. Skipping it is the
-most repeated miss in this project's history. Not release-blocking on its own, but
-it makes every later drift count non-zero, and a check nobody trusts is a check
-that stops being read.
+The promotion leaves a merge commit on `main` that `dev` lacks. Finish the
+back-sync before preparing the pin PR: the release verifier blocks while either
+repo owes a back-sync.
 
 ### 4. Pin the pointer to Backend **`main`**
 
+After the Backend promotion and back-sync have landed, start from current
+cookbook `origin/dev`:
+
 ```bash
+git fetch origin --prune
 git switch -c chore/release-vX.Y.Z-KAN-### origin/dev
 git -C Backend fetch origin --prune
 git -C Backend checkout origin/main      # main's OWN SHA — see below
@@ -108,7 +113,7 @@ git add Backend
 > The trees are identical, so this is not about what runs in production. It is
 > about "which Backend commit is in production?" being answerable from one ref.
 
-### 5. Version + CHANGELOG, same branch
+### 5. Version + CHANGELOG, then land the pin PR on cookbook `dev`
 
 Below 1.0.0, a change semver would call minor usually ships as a **patch** bump,
 especially when it completes a spec meant for an earlier release or adds work
@@ -134,23 +139,63 @@ if the pointer does not yet pin Backend `main`: scaffolding the section before
 step 4 bakes the KAN-191 wrong-SHA trap into the prose, where it then reads as
 deliberate.
 
-Then write the actual prose and verify:
+Write the actual prose, then validate the local release branch:
 
 ```bash
-npx prettier --write CHANGELOG.md      # the section will not be Prettier-clean by hand
-./scripts/release/train-verify.sh --for-release   # must exit 0
+npx prettier --write CHANGELOG.md package.json package-lock.json &&
+  test "$(git rev-parse :Backend)" = "$(git -C Backend rev-parse origin/main)" &&
+  ./scripts/release/alembic-heads.sh --check
 ```
 
-Open the PR into **`dev`**, not `main`.
+Confirm the three version fields agree and the new CHANGELOG section names that
+same staged SHA. Open a PR with only `Backend`, `package.json`,
+`package-lock.json`, and `CHANGELOG.md` into **cookbook `dev`**, not `main`.
+Get it reviewed, wait for required checks to pass, and merge it with Adam's
+approval before running the strict release check.
+
+> `train-run.sh --bump` prints `train-verify.sh --for-release` before “open the
+> PR into dev.” Do not run that command in that order: the strict verifier
+> reads the gitlink and branch comparisons from fetched refs (`origin/dev:Backend`
+> for the cookbook's pin), but reads `package.json`, `CHANGELOG.md`, and Backend
+> migrations from the checkout. Staging the pin locally does not update
+> `origin/dev`. Run the strict check in step 6 after the PR lands.
 
 > **Release PRs are `dev → main` only.** Never point a `chore/*` branch at `main`.
 > The bump lands on `dev` first; `dev → main` is what ships and tags.
 
 ### 6. Cookbook `dev` → `main` — this is the release
 
+> **Do not open this PR from the driver's `RELEASE` prompt.** It only runs
+> `train-verify.sh --no-fetch` in non-strict mode, even though its generated PR
+> body claims `--for-release` passed. Neither that claim nor the later CI check
+> is evidence that strict verification passed **before opening** the PR.
+
+After the pin PR merges, use a clean cookbook checkout. Fetch `dev` and check
+out that exact tip, including the Backend commit recorded in its gitlink:
+
+```bash
+git fetch origin --prune &&
+  git switch --detach origin/dev &&
+  git submodule update --init --checkout Backend &&
+  worktree_status=$(git status --porcelain --ignore-submodules=none) &&
+  test -z "$worktree_status" &&
+  ./scripts/release/train-verify.sh --for-release &&
+  test "$(git rev-parse HEAD)" = "$(git rev-parse origin/dev)" &&
+  git rev-parse HEAD
+```
+
+Stop if the checkout or submodule is dirty, the verifier exits nonzero, or the
+checkout no longer matches `origin/dev` (the verifier fetches again). If `dev`
+moves, confirm its contents and repeat the check on the new tip before
+proceeding.
+
+Only then open the release PR manually and verify its head is the SHA printed
+above. After review and required checks (including the strict CI gate) pass,
+merge the approved head with Adam's approval:
+
 ```bash
 gh pr create --base main --head dev --title "release: vX.Y.Z — <summary> [KAN-###]"
-gh pr merge <n> --merge      # merge commit; squash is blocked by the main ruleset
+gh pr merge <n> --merge --match-head-commit <approved-head-sha>
 ```
 
 The freeze window opens at **step 5**, not here: a `dev → main` PR merges the live
@@ -289,8 +334,9 @@ disagree.
 
 ## What is deliberately still human
 
-Version choice and CHANGELOG prose; the Backend promotion; merging the release PR;
-and accepting the production verification. Everything else the driver does.
+Version choice and CHANGELOG prose; the Backend promotion; landing the reviewed
+pin PR and requiring the strict check on merged cookbook `dev`; merging the
+release PR; and accepting the production verification.
 
 ## What the driver's checklist means
 
@@ -298,17 +344,20 @@ and accepting the production verification. Everything else the driver does.
 of it from observable state on every run** — it does not simply record what it
 did. A box is ticked only against a decisive signal:
 
-| Step  | Ticked by                                                           |
-| ----- | ------------------------------------------------------------------- |
-| 0     | the fetch + station read at the top of every run                    |
-| 1     | Backend `dev`'s tree differing from `main` (or `skipped` if none)   |
-| 2 · 4 | the driver performing them, or observing them already true          |
-| 3 · 8 | the back-sync counts being zero                                     |
-| 5     | a CHANGELOG section that **names the pinned SHA**, version untagged |
-| 6     | the release PR being opened                                         |
-| 7     | the tag existing **on the remote**                                  |
-| 9     | `verify_prod` finding the marker in a served asset                  |
-| 10    | tag pushed, nothing pending, no drift on either repo                |
+| Step  | Ticked by                                                            |
+| ----- | -------------------------------------------------------------------- |
+| 0     | the fetch + station read at the top of every run                     |
+| 1     | Backend `dev`'s tree differing from `main` (or `skipped` if none)    |
+| 2 · 4 | the driver performing them, or observing them already true           |
+| 3 · 8 | the back-sync counts being zero                                      |
+| 5     | a local CHANGELOG section naming the local gitlink, version untagged |
+| 6     | the release PR being opened                                          |
+| 7     | the tag existing **on the remote**                                   |
+| 9     | `verify_prod` finding the marker in a served asset                   |
+| 10    | tag pushed, nothing pending, no drift on either repo                 |
+
+A step 5 tick is not evidence that the pin PR has landed or that the strict
+verifier has passed. Check those explicitly before opening the release PR.
 
 Derived marks are **authoritative in both directions** — cleared as readily as
 set. Before KAN-138 the driver declared ten steps and only ever marked four, so
