@@ -10,7 +10,20 @@ trap 'rm -rf "$tmp"' EXIT
 
 cat >"$tmp/curl" <<'EOF'
 #!/usr/bin/env bash
+# The wake probe (cmd=true) prints PROBE_CODES as its HTTP status: one code
+# per call, the last one repeating (default 200, awake at once). 000 stands
+# for a network failure, so curl exits 7 as well.
+if printf '%s\n' "$@" | grep -qx 'cmd=true'; then
+  n=$(cat "$PROBE_COUNT" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$PROBE_COUNT"
+  read -ra codes <<<"${PROBE_CODES:-200}"
+  i=$((n - 1)); [ "$i" -ge "${#codes[@]}" ] && i=$((${#codes[@]} - 1))
+  printf '%s' "${codes[$i]}"
+  [ "${codes[$i]}" = 000 ] && exit 7
+  exit 0
+fi
 printf '%s\n' "$@" >"$ARGV_FILE"
+# Record how many wake probes had been sent when the real exec went out.
+cat "$PROBE_COUNT" 2>/dev/null >"$ARGV_FILE.probes_before" || echo 0 >"$ARGV_FILE.probes_before"
 while [ $# -gt 0 ]; do
   if [ "$1" = -o ]; then printf "$BODY" >"$2"; shift; fi
   shift
@@ -23,9 +36,12 @@ fail=0
 # expect: "sprite" (exit 0, no fallback), "fallback" (fallback entered) or
 # "skipped" (exit 3: the sprite may still be running, so no fallback)
 check() {
-  local name="$1" body="$2" curl_rc="$3" expect="$4" out code got
+  local name="$1" body="$2" curl_rc="$3" expect="$4" probe_codes="${5:-200}" out code got
+  rm -f "$tmp/probes"
   out=$(env -u GBRAIN_DATABASE_URL -u OPENAI_API_KEY PATH="$tmp:$PATH" \
     SPRITES_TOKEN=test BODY="$body" CURL_RC="$curl_rc" ARGV_FILE="$tmp/argv" \
+    PROBE_CODES="$probe_codes" PROBE_COUNT="$tmp/probes" \
+    SPRITE_WAKE_INTERVAL="${WAKE_INTERVAL:-1}" SPRITE_WAKE_MAX_SECS="${WAKE_MAX:-5}" \
     bash "$here/run.sh" 2>&1)
   code=$?
   if grep -q 'running the fallback here' <<<"$out"; then got=fallback
@@ -49,6 +65,40 @@ check "connect failed"             ''                                  7  fallba
 check "timeout mid-run"            '\001working\n'                     28 skipped
 check "connection dropped mid-run" '\001working\n'                     56 skipped
 check "empty 200 body"             ''                                  0  skipped
+# Cold boot: the probe gets 503s (or a network failure) before the sprite answers.
+check "wakes after 3 failed probes" '\001EXIT=0\n\003\000'      0  sprite   "503 000 503 200"
+# All three failures must be retried before the real exec is sent.
+if [ "$(cat "$tmp/probes")" = 4 ] && [ "$(cat "$tmp/argv.probes_before")" = 4 ]; then
+  echo "ok   real exec sent only after the 4th probe answered 200"
+else echo "FAIL probes=$(cat "$tmp/probes"), probes before real exec=$(cat "$tmp/argv.probes_before")"; fail=1; fi
+WAKE_MAX=0 check "never wakes"     '\001EXIT=0\n\003\000'      0  fallback "503"
+# A bad token or wrong sprite is not retried: one probe, then the fallback.
+check "bad token (probe 401)"      '\001EXIT=0\n\003\000'      0  fallback "401 200"
+if [ "$(cat "$tmp/probes")" = 1 ]; then echo "ok   401 probed once"
+else echo "FAIL 401 probed $(cat "$tmp/probes") times"; fail=1; fi
+# The deadline is a hard bound: a long interval is cut to the time left.
+t0=$(date +%s)
+out=$(env -u GBRAIN_DATABASE_URL -u OPENAI_API_KEY PATH="$tmp:$PATH" \
+  SPRITES_TOKEN=test BODY='\001EXIT=0\n\003\000' ARGV_FILE="$tmp/argv" \
+  PROBE_CODES=503 PROBE_COUNT="$tmp/probes" SPRITE_WAKE_INTERVAL=30 \
+  SPRITE_WAKE_MAX_SECS=2 timeout 20 bash "$here/run.sh" 2>&1)
+t=$(($(date +%s) - t0))
+if [ "$t" -le 5 ] && grep -q 'running the fallback here' <<<"$out"; then
+  echo "ok   deadline caps the sleep (${t}s)"
+else echo "FAIL deadline not a hard bound (${t}s)"; echo "$out" | head -5 | sed "s/^/     /"; fail=1; fi
+# Bad timing overrides: no probe is sent and the fallback runs at once.
+for bad in "SPRITE_WAKE_MAX_SECS=7m" "SPRITE_WAKE_INTERVAL=abc" "SPRITE_WAKE_MAX_SECS=1.5" "SPRITE_WAKE_INTERVAL=-5" \
+  "SPRITE_WAKE_MAX_SECS=1:2" "SPRITE_WAKE_INTERVAL=1:2" "SPRITE_WAKE_INTERVAL=0" "SPRITE_WAKE_INTERVAL=00" "SPRITE_WAKE_MAX_SECS=08" \
+  "SPRITE_WAKE_MAX_SECS=86401" "SPRITE_WAKE_INTERVAL=3601" "SPRITE_WAKE_MAX_SECS=18446744073709551615" "SPRITE_WAKE_INTERVAL=18446744073709551615"; do
+  rm -f "$tmp/probes"
+  out=$(env -u GBRAIN_DATABASE_URL -u OPENAI_API_KEY PATH="$tmp:$PATH" \
+    SPRITES_TOKEN=test BODY='\001EXIT=0\n\003\000' ARGV_FILE="$tmp/argv" \
+    PROBE_CODES=503 PROBE_COUNT="$tmp/probes" SPRITE_WAKE_INTERVAL=1 \
+    SPRITE_WAKE_MAX_SECS=5 "$bad" timeout 10 bash "$here/run.sh" 2>&1)
+  if [ ! -e "$tmp/probes" ] && grep -q 'running the fallback here' <<<"$out"; then
+    echo "ok   invalid $bad: no probe, fallback"
+  else echo "FAIL invalid $bad"; echo "$out" | head -5 | sed "s/^/     /"; fail=1; fi
+done
 
 # The request itself: method, query-string args in order, auth header, URL.
 check "request shape (success)" '\001EXIT=0\n\003\000' 0 sprite
