@@ -261,21 +261,21 @@ An `@path` entry is loaded into every session, so only the release runbook is im
 
 Use the `/browse` skill from gstack for **all web browsing**. Never use `mcp__claude-in-chrome__*` tools directly.
 
-**Team setup:** gstack is not vendored into this repo (the `skills` and `.gstack/` `.gitignore` entries keep agent skills out of git). To get the skills below, run `./scripts/install-gstack.sh` once — it clones gstack into `~/.claude/skills/gstack` and registers the skills. Re-running it updates an existing install. Requires [bun](https://bun.sh) and `git`.
+**Team setup:** gstack is not vendored into this repo (the `skills` and `.gstack/` `.gitignore` entries keep agent skills out of git). To get the skills below, run `./scripts/install-gstack.sh --pack full` once — it clones gstack into `~/.claude/skills/gstack` and registers the skills. Since gstack v1.106.4.0 a bare setup links only the Core-10 skills; `--pack full` links every skill in the table. Re-running it updates an existing install. Requires [bun](https://bun.sh) and `git`.
 
 Available gstack skills:
 
-| Skill                  | Skill                    | Skill               | Skill                 |
-| ---------------------- | ------------------------ | ------------------- | --------------------- |
-| `/office-hours`        | `/plan-ceo-review`       | `/plan-eng-review`  | `/plan-design-review` |
-| `/design-consultation` | `/design-shotgun`        | `/design-html`      | `/review`             |
-| `/ship`                | `/land-and-deploy`       | `/canary`           | `/benchmark`          |
-| `/browse`              | `/connect-chrome`        | `/qa`               | `/qa-only`            |
-| `/design-review`       | `/setup-browser-cookies` | `/setup-deploy`     | `/setup-gbrain`       |
-| `/retro`               | `/investigate`           | `/document-release` | `/document-generate`  |
-| `/codex`               | `/cso`                   | `/autoplan`         | `/plan-devex-review`  |
-| `/devex-review`        | `/careful`               | `/freeze`           | `/guard`              |
-| `/unfreeze`            | `/gstack-upgrade`        | `/learn`            |                       |
+| Skill                  | Skill                    | Skill                | Skill                 |
+| ---------------------- | ------------------------ | -------------------- | --------------------- |
+| `/office-hours`        | `/plan-ceo-review`       | `/plan-eng-review`   | `/plan-design-review` |
+| `/design-consultation` | `/design-shotgun`        | `/design-html`       | `/review`             |
+| `/gstack-ship`         | `/land-and-deploy`       | `/canary`            | `/benchmark`          |
+| `/browse`              | `/connect-chrome`        | `/qa`                | `/qa-only`            |
+| `/design-review`       | `/setup-browser-cookies` | `/setup-deploy`      | `/setup-gbrain`       |
+| `/retro`               | `/document-release`      | `/document-generate` | `/codex`              |
+| `/autoplan`            | `/plan-devex-review`     | `/devex-review`      | `/careful`            |
+| `/freeze`              | `/guard`                 | `/unfreeze`          | `/gstack-upgrade`     |
+| `/learn`               | `/context-save`          | `/context-restore`   | `/health`             |
 
 ## Skill routing
 
@@ -286,8 +286,7 @@ The skill has specialized workflows that produce better results than ad-hoc answ
 Key routing rules:
 
 - Product ideas, "is this worth building", brainstorming → invoke office-hours
-- Bugs, errors, "why is this broken", 500 errors → invoke investigate
-- Ship, deploy, push, create PR → invoke ship
+- Ship, deploy, push, create PR → invoke gstack-ship
 - QA, test the site, find bugs → invoke qa
 - Code review, check my diff → invoke review
 - Update docs after shipping → invoke document-release
@@ -295,7 +294,8 @@ Key routing rules:
 - Design system, brand → invoke design-consultation
 - Visual audit, design polish → invoke design-review
 - Architecture review → invoke plan-eng-review
-- Save progress, checkpoint, resume → invoke checkpoint
+- Save progress, checkpoint → invoke context-save
+- Resume, restore saved context → invoke context-restore
 - Code quality, health check → invoke health
 
 ## Behavioral Guidelines
