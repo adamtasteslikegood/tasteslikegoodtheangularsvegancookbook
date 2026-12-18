@@ -47,9 +47,10 @@ Cloud Run's edge.
   (Gemini text + image, GCS) when `GOOGLE_API_KEY_STAGING` exists — recipe
   and image generation incur real AI costs. The key is presence-toggled:
   remove the secret to disable generation entirely (endpoints return
-  errors, no costs). Models come from `Backend/config.py`: `DEFAULT_MODEL`
-  and `IMAGE_MODEL`, each overridable per environment via
-  `GEMINI_DEFAULT_MODEL` and `GEMINI_IMAGE_MODEL`.
+  errors, no costs). Models come from `Backend/config.py`: `DEFAULT_MODEL`,
+  `IMAGE_MODEL` and `STEP_IMAGE_MODEL` (step sketches, KAN-472), each
+  overridable per environment via `GEMINI_DEFAULT_MODEL`,
+  `GEMINI_IMAGE_MODEL` and `GEMINI_STEP_IMAGE_MODEL`.
 
 ## Quick start
 
