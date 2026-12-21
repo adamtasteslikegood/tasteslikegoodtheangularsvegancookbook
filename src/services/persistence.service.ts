@@ -3,7 +3,12 @@ import { AuthService } from './auth.service';
 import { DELETE_CHECK_TIMEOUT_MS, isSignedIn } from './feedback.service';
 import { Recipe } from '../recipe.types';
 import { Cookbook, User } from '../auth.types';
-import { adoptImagePipelineFields, recipeFromRow, RecipeRow } from '../utils/recipe-row';
+import {
+  adoptImagePipelineFields,
+  recipeFromRow,
+  RecipeRow,
+  withoutLegacySelfSource,
+} from '../utils/recipe-row';
 import {
   beginMembershipOp,
   DELETE_CANONICAL_LOCK_REFUSAL,
@@ -198,6 +203,57 @@ export class PersistenceService {
       return merged;
     } catch (err) {
       console.warn(`[PersistenceService] refreshRecipeFromApi failed for ${recipeId}:`, err);
+      return null;
+    }
+  }
+
+  async readRecipePublication(
+    recipeId: string
+  ): Promise<Pick<
+    Recipe,
+    | 'is_public'
+    | 'slug'
+    | 'is_canonical'
+    | 'origin'
+    | 'sourceSlug'
+    | 'sourceRecipeId'
+    | 'first_published_at'
+  > | null> {
+    try {
+      const res = await this._fetch(`/api/recipes/${encodeURIComponent(recipeId)}`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) return null;
+      const row: RecipeRow = await res.json();
+      if (
+        row?.id !== recipeId ||
+        !row.data ||
+        typeof row.is_public !== 'boolean' ||
+        typeof row.is_canonical !== 'boolean' ||
+        !(row.slug === null || typeof row.slug === 'string')
+      ) {
+        return null;
+      }
+      const {
+        is_public,
+        slug,
+        is_canonical,
+        origin,
+        sourceSlug,
+        sourceRecipeId,
+        first_published_at,
+      } = recipeFromRow(row);
+      return withoutLegacySelfSource(row.data.slug, {
+        is_public,
+        slug,
+        is_canonical,
+        origin: 'origin' in row ? (row.origin ?? undefined) : origin,
+        sourceSlug,
+        sourceRecipeId,
+        ...('first_published_at' in row ? { first_published_at } : {}),
+      });
+    } catch {
       return null;
     }
   }
