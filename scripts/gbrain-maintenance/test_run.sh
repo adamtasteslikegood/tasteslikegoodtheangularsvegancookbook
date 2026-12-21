@@ -22,8 +22,8 @@ if printf '%s\n' "$@" | grep -qx 'cmd=true'; then
   exit 0
 fi
 printf '%s\n' "$@" >"$ARGV_FILE"
-# Record how many wake probes had been sent when the real exec went out.
-cat "$PROBE_COUNT" 2>/dev/null >"$ARGV_FILE.probes_before" || echo 0 >"$ARGV_FILE.probes_before"
+# Log, for every real exec, how many wake probes had been sent before it.
+{ cat "$PROBE_COUNT" 2>/dev/null || echo 0; } >>"${DISPATCH_LOG:-/dev/null}"
 while [ $# -gt 0 ]; do
   if [ "$1" = -o ]; then printf "$BODY" >"$2"; shift; fi
   shift
@@ -37,10 +37,10 @@ fail=0
 # "skipped" (exit 3: the sprite may still be running, so no fallback)
 check() {
   local name="$1" body="$2" curl_rc="$3" expect="$4" probe_codes="${5:-200}" out code got
-  rm -f "$tmp/probes"
+  rm -f "$tmp/probes"; : >"$tmp/dispatch"
   out=$(env -u GBRAIN_DATABASE_URL -u OPENAI_API_KEY PATH="$tmp:$PATH" \
     SPRITES_TOKEN=test BODY="$body" CURL_RC="$curl_rc" ARGV_FILE="$tmp/argv" \
-    PROBE_CODES="$probe_codes" PROBE_COUNT="$tmp/probes" \
+    PROBE_CODES="$probe_codes" PROBE_COUNT="$tmp/probes" DISPATCH_LOG="$tmp/dispatch" \
     SPRITE_WAKE_INTERVAL="${WAKE_INTERVAL:-1}" SPRITE_WAKE_MAX_SECS="${WAKE_MAX:-5}" \
     bash "$here/run.sh" 2>&1)
   code=$?
@@ -67,15 +67,23 @@ check "connection dropped mid-run" '\001working\n'                     56 skippe
 check "empty 200 body"             ''                                  0  skipped
 # Cold boot: the probe gets 503s (or a network failure) before the sprite answers.
 check "wakes after 3 failed probes" '\001EXIT=0\n\003\000'      0  sprite   "503 000 503 200"
-# All three failures must be retried before the real exec is sent.
-if [ "$(cat "$tmp/probes")" = 4 ] && [ "$(cat "$tmp/argv.probes_before")" = 4 ]; then
-  echo "ok   real exec sent only after the 4th probe answered 200"
-else echo "FAIL probes=$(cat "$tmp/probes"), probes before real exec=$(cat "$tmp/argv.probes_before")"; fail=1; fi
+# All three failures must be retried, and the real exec sent once, after the 4th.
+if [ "$(cat "$tmp/probes")" = 4 ] && [ "$(paste -sd' ' "$tmp/dispatch")" = 4 ]; then
+  echo "ok   real exec sent once, only after the 4th probe answered 200"
+else echo "FAIL probes=$(cat "$tmp/probes"), real execs after probe(s): [$(paste -sd' ' "$tmp/dispatch")]"; fail=1; fi
+# A zero budget still sends exactly one probe, then falls back without the real exec.
 WAKE_MAX=0 check "never wakes"     '\001EXIT=0\n\003\000'      0  fallback "503"
+if [ "$(cat "$tmp/probes")" = 1 ] && [ ! -s "$tmp/dispatch" ]; then echo "ok   zero budget: one probe, no real exec"
+else echo "FAIL zero budget: probes=$(cat "$tmp/probes"), real execs=[$(paste -sd' ' "$tmp/dispatch")]"; fail=1; fi
+# No probe starts after the deadline: a sleep that uses up the budget ends the
+# wait, even if the sprite would have answered the next probe.
+WAKE_MAX=2 WAKE_INTERVAL=30 check "no probe after the deadline" '\001EXIT=0\n\003\000' 0 fallback "503 200"
+if [ "$(cat "$tmp/probes")" = 1 ] && [ ! -s "$tmp/dispatch" ]; then echo "ok   deadline: one probe, no real exec"
+else echo "FAIL deadline: probes=$(cat "$tmp/probes"), real execs=[$(paste -sd' ' "$tmp/dispatch")]"; fail=1; fi
 # A bad token or wrong sprite is not retried: one probe, then the fallback.
 check "bad token (probe 401)"      '\001EXIT=0\n\003\000'      0  fallback "401 200"
-if [ "$(cat "$tmp/probes")" = 1 ]; then echo "ok   401 probed once"
-else echo "FAIL 401 probed $(cat "$tmp/probes") times"; fail=1; fi
+if [ "$(cat "$tmp/probes")" = 1 ] && [ ! -s "$tmp/dispatch" ]; then echo "ok   401 probed once, no real exec"
+else echo "FAIL 401 probed $(cat "$tmp/probes") times, real execs=[$(paste -sd' ' "$tmp/dispatch")]"; fail=1; fi
 # The deadline is a hard bound: a long interval is cut to the time left.
 t0=$(date +%s)
 out=$(env -u GBRAIN_DATABASE_URL -u OPENAI_API_KEY PATH="$tmp:$PATH" \

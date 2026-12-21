@@ -87,8 +87,9 @@ retry because it changes nothing and a 503 means no process started. Only a
 bad token's 401 or 403, a wrong `SPRITE_NAME`'s 404) goes straight to the
 fallback. If the sprite is still not up at the deadline, the run counts as
 never started and the fallback runs. Probe and sleep timeouts are capped to
-the remaining budget. A zero-second budget deliberately allows one probe with
-a one-second timeout before fallback.
+the remaining budget, and no probe starts once it is used up. A zero-second
+budget deliberately allows one probe with a one-second timeout before
+fallback.
 
 The real exec request is never retried, and the fallback never runs while the
 sprite might still be working: either would start a second run against the
