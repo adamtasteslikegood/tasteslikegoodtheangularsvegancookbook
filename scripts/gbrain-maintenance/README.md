@@ -88,8 +88,9 @@ bad token's 401 or 403, a wrong `SPRITE_NAME`'s 404) goes straight to the
 fallback. If the sprite is still not up at the deadline, the run counts as
 never started and the fallback runs. Each probe's timeout is capped to the
 remaining budget, and when the next wait would reach the deadline the
-fallback starts at once instead of sleeping. A zero-second budget
-deliberately allows one probe with a one-second timeout before fallback.
+fallback starts at once instead of sleeping. The first probe is always sent,
+with at least a one-second timeout, so even a zero-second budget probes once
+before fallback.
 
 The real exec request is never retried, and the fallback never runs while the
 sprite might still be working: either would start a second run against the

@@ -67,8 +67,8 @@ wake_sprite() {
   while :; do
     tries=$((tries + 1))
     # Keep SPRITE_WAKE_MAX_SECS a hard bound: no probe starts after the deadline
-    # and none outlives it (each gets at most 60s). Only the first probe may run
-    # with no time left, for 1s, so a zero budget still probes once.
+    # and none outlives it (each gets at most 60s). The first probe is always
+    # sent, for at least 1s, so any budget (zero included) probes once.
     now=$(date +%s)
     if [ "$tries" -gt 1 ] && [ $((now - start)) -ge "$SPRITE_WAKE_MAX_SECS" ]; then
       log "ERROR: sprite still not awake after $((tries - 1)) probe(s), $((now - start))s (last HTTP ${code})"
