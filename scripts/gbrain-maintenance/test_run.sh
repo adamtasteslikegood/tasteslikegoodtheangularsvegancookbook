@@ -84,15 +84,16 @@ else echo "FAIL deadline: probes=$(cat "$tmp/probes"), real execs=[$(paste -sd' 
 check "bad token (probe 401)"      '\001EXIT=0\n\003\000'      0  fallback "401 200"
 if [ "$(cat "$tmp/probes")" = 1 ] && [ ! -s "$tmp/dispatch" ]; then echo "ok   401 probed once, no real exec"
 else echo "FAIL 401 probed $(cat "$tmp/probes") times, real execs=[$(paste -sd' ' "$tmp/dispatch")]"; fail=1; fi
-# The deadline is a hard bound: a long interval is cut to the time left.
+# The deadline is a hard bound: a wait that would reach it is skipped and the
+# fallback starts at once.
 t0=$(date +%s)
 out=$(env -u GBRAIN_DATABASE_URL -u OPENAI_API_KEY PATH="$tmp:$PATH" \
   SPRITES_TOKEN=test BODY='\001EXIT=0\n\003\000' ARGV_FILE="$tmp/argv" \
   PROBE_CODES=503 PROBE_COUNT="$tmp/probes" SPRITE_WAKE_INTERVAL=30 \
   SPRITE_WAKE_MAX_SECS=2 timeout 20 bash "$here/run.sh" 2>&1)
 t=$(($(date +%s) - t0))
-if [ "$t" -le 5 ] && grep -q 'running the fallback here' <<<"$out"; then
-  echo "ok   deadline caps the sleep (${t}s)"
+if [ "$t" -le 1 ] && grep -q 'running the fallback here' <<<"$out"; then
+  echo "ok   no wasted wait before the deadline (${t}s)"
 else echo "FAIL deadline not a hard bound (${t}s)"; echo "$out" | head -5 | sed "s/^/     /"; fail=1; fi
 # Bad timing overrides: no probe is sent and the fallback runs at once.
 for bad in "SPRITE_WAKE_MAX_SECS=7m" "SPRITE_WAKE_INTERVAL=abc" "SPRITE_WAKE_MAX_SECS=1.5" "SPRITE_WAKE_INTERVAL=-5" \

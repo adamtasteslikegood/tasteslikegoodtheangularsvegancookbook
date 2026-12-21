@@ -98,9 +98,14 @@ wake_sprite() {
       return 1
     fi
     left=$((SPRITE_WAKE_MAX_SECS - (now - start)))
-    nap=$((SPRITE_WAKE_INTERVAL < left ? SPRITE_WAKE_INTERVAL : left))
-    log "sprite not ready yet (probe ${tries}, HTTP ${code}); retrying in ${nap}s"
-    sleep "$nap"
+    # A wait that would reach the deadline leaves no time for another probe,
+    # so fall back now instead of sleeping first.
+    if [ "$SPRITE_WAKE_INTERVAL" -ge "$left" ]; then
+      log "ERROR: sprite still not awake after ${tries} probe(s), $((now - start))s (last HTTP ${code}); no time left for another"
+      return 1
+    fi
+    log "sprite not ready yet (probe ${tries}, HTTP ${code}); retrying in ${SPRITE_WAKE_INTERVAL}s"
+    sleep "$SPRITE_WAKE_INTERVAL"
   done
 }
 
