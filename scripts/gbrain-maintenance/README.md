@@ -71,7 +71,7 @@ accepted, `stdout` and `stderr` events as output arrives, then a final `exec`
 event with the process's `exit_status`, or an `error` event. And
 `gbrain-remote-run.sh` prints `EXIT=<n>` as its last output line and exits
 with the same code. `run.sh` writes the command's output to this service's
-log, then reads the final event and the last `EXIT=` line. `test_run.sh`
+log, then reads the final event and the last `EXIT=` line, from the `stdout` events and from the final event's own copy of stdout. `test_run.sh`
 covers these cases with a mocked curl:
 `bash scripts/gbrain-maintenance/test_run.sh`.
 
@@ -82,13 +82,13 @@ Sprites 2 docs name both. The sprite kills a command at `timeout_ms`, at most
 Nightly runs took 1 to 2.5 minutes in December 2026, but a full re-sync of a
 source can take longer: run that by hand on the sprite.
 
-| Sprite result                                                                                                                                                                                                                                | `run.sh` does                                       | Exit |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | ---- |
-| process exit 0 and `EXIT=0`                                                                                                                                                                                                                  | nothing more                                        | 0    |
-| process exit 0 and `EXIT=75` (another run holds the lock)                                                                                                                                                                                    | logs a WARN, nothing more, to avoid an overlap      | 0    |
-| run never started (no token or sprite name, connect/TLS failure, an HTTP 4xx refusal, an `error` event before any `exec_status` or output), it was killed at `timeout_ms`, or it finished with a non-zero exit or no `EXIT=0`/`EXIT=75` line | runs the fallback below                             | 1    |
-| as above, and a fallback phase also failed                                                                                                                                                                                                   | runs the fallback below                             | 2    |
-| request broke off mid-run (timeout, dropped connection), an HTTP 5xx (a gateway may have passed the request on), another `error` event after the run started, or no final event                                                              | skips the fallback: the sprite may still be running | 3    |
+| Sprite result                                                                                                                                                                                                                                             | `run.sh` does                                       | Exit |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | ---- |
+| process exit 0 and `EXIT=0`                                                                                                                                                                                                                               | nothing more                                        | 0    |
+| process exit 0 and `EXIT=75` (another run holds the lock)                                                                                                                                                                                                 | logs a WARN, nothing more, to avoid an overlap      | 0    |
+| run never started (no token or sprite name, connect/TLS failure, an HTTP 4xx refusal, an `error` event before any `exec_status` or output), it was killed at `timeout_ms`, or it finished with a non-zero exit or no `EXIT=0`/`EXIT=75` line              | runs the fallback below                             | 1    |
+| as above, and a fallback phase also failed                                                                                                                                                                                                                | runs the fallback below                             | 2    |
+| request broke off mid-run (timeout, dropped connection), an HTTP 5xx (a gateway may have passed the request on), another `error` event after the run started or after a corrupt line, streamed and final `EXIT=` markers that disagree, or no final event | skips the fallback: the sprite may still be running | 3    |
 
 The real exec request is never retried, and the fallback never runs while the
 sprite might still be working: either would start a second run against the

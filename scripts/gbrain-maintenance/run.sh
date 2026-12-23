@@ -29,6 +29,9 @@ EMBED_MAX_USD="${EMBED_MAX_USD:-1}"
 
 log() { echo "[gbrain-maintenance] $(date -u +%FT%TZ) $*"; }
 
+# Prints the number from the last EXIT=<n> line of stdin, or nothing.
+marker() { tr -cd '[:print:]\n' | sed -nE 's/^EXIT=([0-9]+)$/\1/p' | tail -1; }
+
 # Returns 0 when the sprite run succeeded, 1 when it never started or finished
 # with a failure (the fallback is safe), and 2 when it started but its outcome
 # is unknown: the sprite may still be running, so a fallback would overlap it.
@@ -53,7 +56,7 @@ run_on_sprite() {
     log "ERROR: SPRITE_EXEC_TIMEOUT_MS (${SPRITE_EXEC_TIMEOUT_MS}) must be a whole number from 1000 to 600000"
     return 1
   fi
-  local out req curl_rc=0 http="" max_time events started final ftype fcode ecode rc
+  local out req curl_rc=0 http="" max_time events bad started final ftype fcode ecode rc rc_final
   out=$(mktemp)
   req=$(jq -cn --arg script "$SPRITE_SCRIPT" --argjson t "$SPRITE_EXEC_TIMEOUT_MS" \
     '{argv: ["bash", "-l", $script], timeout_ms: $t}')
@@ -75,8 +78,10 @@ run_on_sprite() {
     -H "Sprites-Api-Beta: ${SPRITES_API_VERSION}" \
     --data-binary "$req" \
     "https://api.sprites.dev/v1/sprites/${SPRITE_NAME}/exec") || curl_rc=$?
-  # Lines that are not JSON are skipped rather than failing the parse.
+  # Lines that are not JSON are skipped rather than failing the parse, but
+  # counted: a stream with a corrupt line cannot prove that nothing started.
   events=$(jq -cR 'fromjson? // empty | select(type == "object")' <"$out")
+  bad=$(jq -R 'select(test("\\S")) | fromjson? // "bad" | select(type != "object")' <"$out" | wc -l)
   rm -f "$out"
   # The command's output, in order, for this service's log.
   jq -j 'select(.type == "stdout" or .type == "stderr") | .data // empty' <<<"$events"
@@ -125,7 +130,9 @@ run_on_sprite() {
       log "ERROR: the sprite run passed SPRITE_EXEC_TIMEOUT_MS (${SPRITE_EXEC_TIMEOUT_MS}) and was killed"
       return 1
     fi
-    if [ -z "$started" ]; then
+    # A clean stream with an error and no sign of a start is a refusal. With
+    # a corrupt line in it, the missing line could have been the start.
+    if [ -z "$started" ] && [ "$bad" -eq 0 ]; then
       log "ERROR: Sprites exec refused the run before it started (${ecode})"
       return 1
     fi
@@ -138,15 +145,17 @@ run_on_sprite() {
   fi
   fcode=$(jq -r '.exit_status // empty' <<<"$final")
   # The output must also carry the wrapper's EXIT=<n> line. The last one
-  # counts; it need not be the final line, since stderr can follow it. The
-  # stdout events carry all of it; the final event's own copy is used only
-  # when no stdout events came.
-  if jq -e 'select(.type == "stdout")' <<<"$events" >/dev/null; then
-    rc=$(jq -j 'select(.type == "stdout") | .data // empty' <<<"$events")
-  else
-    rc=$(jq -j '.stdout // empty' <<<"$final")
+  # counts; it need not be the final line, since stderr can follow it. It is
+  # read from the stdout events and from the final event's own copy (which
+  # is cut at max_output_bytes), so a corrupt or missing chunk does not lose
+  # it. If the two copies name different markers, the result is unclear.
+  rc=$(jq -j 'select(.type == "stdout") | .data // empty' <<<"$events" | marker)
+  rc_final=$(jq -j '.stdout // empty' <<<"$final" | marker)
+  if [ -n "$rc" ] && [ -n "$rc_final" ] && [ "$rc" != "$rc_final" ]; then
+    log "ERROR: the streamed output says EXIT=${rc} but the final event says EXIT=${rc_final}; not running the fallback"
+    return 2
   fi
-  rc=$(tr -cd '[:print:]\n' <<<"$rc" | sed -nE 's/^EXIT=([0-9]+)$/\1/p' | tail -1)
+  rc=${rc:-$rc_final}
   log "sprite process exit ${fcode:-missing}, marker EXIT=${rc:-missing}"
   if [ "$fcode" != 0 ] || [ -z "$rc" ]; then
     return 1

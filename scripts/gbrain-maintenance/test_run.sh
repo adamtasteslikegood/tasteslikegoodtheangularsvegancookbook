@@ -78,6 +78,10 @@ HTTP=500 check "server error (HTTP 500)" '{"error":"internal"}' 22 skipped
 check "output, no acceptance, then error" "$(lines "$(out $'working\n')" "$(error_ev internal)")" 0 skipped
 check "stderr only, no acceptance, then error" "$(lines "$(err $'warn\n')" "$(error_ev internal)")" 0 skipped
 check "corrupt acceptance, output, then error" "$(lines '{"type":"exec_sta' "$(out $'working\n')" "$(error_ev internal)")" 0 skipped
+check "corrupt acceptance, then error, no output" "$(lines '{"type":"exec_sta' "$(error_ev internal)")" 0 skipped
+check "corrupt marker chunk, lock marker in final copy" "$(lines "$st" "$(out $'starting\n')" '{"type":"stdout","da' '{"type":"exec","exit_status":0,"stdout":"starting\nEXIT=75\n"}')" 0 sprite
+check "streamed and final markers disagree" "$(lines "$st" "$(out $'EXIT=0\n')" '{"type":"exec","exit_status":0,"stdout":"EXIT=75\n"}')" 0 skipped
+check "streamed and final markers agree" "$(lines "$st" "$(out $'EXIT=0\n')" '{"type":"exec","exit_status":0,"stdout":"EXIT=0\n"}')" 0 sprite
 check "connect failed" '' 7 fallback
 check "timeout mid-run" "$(lines "$st" "$(out $'working\n')")" 28 skipped
 check "connection dropped mid-run" "$(lines "$st" "$(out $'working\n')")" 56 skipped
