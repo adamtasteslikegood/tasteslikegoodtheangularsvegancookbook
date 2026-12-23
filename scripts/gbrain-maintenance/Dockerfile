@@ -11,7 +11,7 @@
 FROM oven/bun:1.4.4
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git ca-certificates curl \
+    && apt-get install -y --no-install-recommends git ca-certificates curl jq \
     && rm -rf /var/lib/apt/lists/*
 
 # fbf608cf86ea7b2b912ce80151f856a1a47e9533 = v0.60.753.0
