@@ -78,10 +78,11 @@ run_on_sprite() {
     -H "Sprites-Api-Beta: ${SPRITES_API_VERSION}" \
     --data-binary "$req" \
     "https://api.sprites.dev/v1/sprites/${SPRITE_NAME}/exec") || curl_rc=$?
-  # Lines that are not JSON are skipped rather than failing the parse, but
-  # counted: a stream with a corrupt line cannot prove that nothing started.
-  events=$(jq -cR 'fromjson? // empty | select(type == "object")' <"$out")
-  bad=$(jq -R 'select(test("\\S")) | fromjson? // "bad" | select(type != "object")' <"$out" | wc -l)
+  # Lines that are not one of the documented events are skipped rather than
+  # failing the parse, but counted: a stream with a corrupt or unknown line
+  # cannot prove that nothing started.
+  events=$(jq -cR 'fromjson? // empty | select(type == "object" and (.type | IN("exec_status", "stdout", "stderr", "exec", "error")))' <"$out")
+  bad=$(jq -R 'select(test("\\S")) | (fromjson? // "bad") | select((type == "object" and (.type | IN("exec_status", "stdout", "stderr", "exec", "error"))) | not)' <"$out" | wc -l)
   rm -f "$out"
   # The command's output, in order, for this service's log.
   jq -j 'select(.type == "stdout" or .type == "stderr") | .data // empty' <<<"$events"
@@ -143,7 +144,13 @@ run_on_sprite() {
     log "ERROR: response has no final exec event; the sprite may still be running"
     return 2
   fi
-  fcode=$(jq -r '.exit_status // empty' <<<"$final")
+  # A finished run must carry a whole-number exit_status; without one the
+  # outcome is unknown, not a failure.
+  fcode=$(jq -r 'if (.exit_status | type) == "number" and (.exit_status | floor) == .exit_status then .exit_status else empty end' <<<"$final")
+  if [ -z "$fcode" ]; then
+    log "ERROR: the final exec event has no valid exit_status; not running the fallback"
+    return 2
+  fi
   # The output must also carry the wrapper's EXIT=<n> line. The last one
   # counts; it need not be the final line, since stderr can follow it. It is
   # read from the stdout events and from the final event's own copy (which

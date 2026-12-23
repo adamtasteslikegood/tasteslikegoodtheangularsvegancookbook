@@ -79,6 +79,11 @@ check "output, no acceptance, then error" "$(lines "$(out $'working\n')" "$(erro
 check "stderr only, no acceptance, then error" "$(lines "$(err $'warn\n')" "$(error_ev internal)")" 0 skipped
 check "corrupt acceptance, output, then error" "$(lines '{"type":"exec_sta' "$(out $'working\n')" "$(error_ev internal)")" 0 skipped
 check "corrupt acceptance, then error, no output" "$(lines '{"type":"exec_sta' "$(error_ev internal)")" 0 skipped
+check "misspelled event type, then error" "$(lines '{"type":"exec_statu","status":"running"}' "$(error_ev internal)")" 0 skipped
+check "event with no type, then error" "$(lines '{"status":"running"}' "$(error_ev internal)")" 0 skipped
+check "lock marker, final event without exit_status" "$(lines "$st" "$(out $'EXIT=75\n')" '{"type":"exec"}')" 0 skipped
+check "exit_status not a number" "$(lines "$st" "$(out $'EXIT=0\n')" '{"type":"exec","exit_status":"0"}')" 0 skipped
+check "exit_status not whole" "$(lines "$st" "$(out $'EXIT=0\n')" '{"type":"exec","exit_status":0.5}')" 0 skipped
 check "corrupt marker chunk, lock marker in final copy" "$(lines "$st" "$(out $'starting\n')" '{"type":"stdout","da' '{"type":"exec","exit_status":0,"stdout":"starting\nEXIT=75\n"}')" 0 sprite
 check "streamed and final markers disagree" "$(lines "$st" "$(out $'EXIT=0\n')" '{"type":"exec","exit_status":0,"stdout":"EXIT=75\n"}')" 0 skipped
 check "streamed and final markers agree" "$(lines "$st" "$(out $'EXIT=0\n')" '{"type":"exec","exit_status":0,"stdout":"EXIT=0\n"}')" 0 sprite
