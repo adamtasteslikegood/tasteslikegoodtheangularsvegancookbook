@@ -12,6 +12,11 @@ cat >"$tmp/curl" <<'MOCK'
 #!/usr/bin/env bash
 printf '%s\n' "$@" >"$ARGV_FILE"
 echo x >>"${CALLS:-/dev/null}"
+# -w '%{http_code}' prints the status: HTTP_CODE, or 000 when curl failed to
+# connect, or 200.
+if printf '%s\n' "$@" | grep -qxF '%{http_code}'; then
+  case "${CURL_RC:-0}" in 6 | 7 | 35 | 60) printf 000 ;; *) printf '%s' "${HTTP_CODE:-200}" ;; esac
+fi
 while [ $# -gt 0 ]; do
   if [ "$1" = -o ]; then printf '%s' "$BODY" >"$2"; shift; fi
   shift
@@ -36,7 +41,7 @@ check() {
   rm -f "$tmp/calls"
   out=$(env -u GBRAIN_DATABASE_URL -u OPENAI_API_KEY PATH="$tmp:$PATH" \
     SPRITES_TOKEN=test SPRITE_NAME="${NAME-hermes2}" BODY="$body" CURL_RC="$curl_rc" \
-    ARGV_FILE="$tmp/argv" CALLS="$tmp/calls" ${EXTRA:+"$EXTRA"} \
+    ARGV_FILE="$tmp/argv" CALLS="$tmp/calls" HTTP_CODE="${HTTP-200}" ${EXTRA:+"$EXTRA"} \
     bash "$here/run.sh" 2>&1)
   code=$?
   if grep -q 'running the fallback here' <<<"$out"; then got=fallback
@@ -64,7 +69,15 @@ check "empty 200 body" '' 0 skipped
 check "killed at timeout_ms" "$(lines "$st" "$(out $'working\n')" "$(error_ev exec_timeout)")" 0 fallback
 check "other error after start" "$(lines "$st" "$(out $'working\n')" "$(error_ev internal)")" 0 skipped
 check "error before start" "$(error_ev not_found)" 0 fallback
-check "request failed (HTTP 401)" '{"error":"authentication failed"}' 22 fallback
+HTTP=401 check "request refused (HTTP 401)" '{"error":"authentication failed"}' 22 fallback
+HTTP=404 check "unknown sprite (HTTP 404)" '{"error":"not found"}' 22 fallback
+HTTP=429 check "rate limited (HTTP 429)" '{"error":"slow down"}' 22 fallback
+HTTP=502 check "gateway error (HTTP 502)" 'bad gateway' 22 skipped
+HTTP=504 check "gateway timeout (HTTP 504)" '' 22 skipped
+HTTP=500 check "server error (HTTP 500)" '{"error":"internal"}' 22 skipped
+check "output, no acceptance, then error" "$(lines "$(out $'working\n')" "$(error_ev internal)")" 0 skipped
+check "stderr only, no acceptance, then error" "$(lines "$(err $'warn\n')" "$(error_ev internal)")" 0 skipped
+check "corrupt acceptance, output, then error" "$(lines '{"type":"exec_sta' "$(out $'working\n')" "$(error_ev internal)")" 0 skipped
 check "connect failed" '' 7 fallback
 check "timeout mid-run" "$(lines "$st" "$(out $'working\n')")" 28 skipped
 check "connection dropped mid-run" "$(lines "$st" "$(out $'working\n')")" 56 skipped
@@ -101,5 +114,12 @@ if [ "$(jq -c . <<<"$body")" = '{"argv":["bash","-l","/home/sprite/.hermes/scrip
   echo "ok   request body"
 else echo "FAIL request body: $body"; fail=1; fi
 if grep -qx -- '--retry' <<<"$argv"; then echo "FAIL the run request must not retry"; fail=1; else echo "ok   no --retry"; fi
+# Exactly one POST per run, whatever the outcome.
+for case_ in "0 $(lines "$st" "$(out $'EXIT=0\n')" "$(done_ev 0)")" "56 $(lines "$st")" "22 x"; do
+  rc_=${case_%% *}; body_=${case_#* }
+  HTTP=502 check "one POST (curl exit ${rc_})" "$body_" "$rc_" "$([ "$rc_" = 0 ] && echo sprite || echo skipped)"
+  if [ "$(wc -l <"$tmp/calls")" = 1 ]; then echo "ok   exactly one POST (curl exit ${rc_})"
+  else echo "FAIL $(wc -l <"$tmp/calls") POSTs (curl exit ${rc_})"; fail=1; fi
+done
 
 exit "$fail"

@@ -53,7 +53,7 @@ run_on_sprite() {
     log "ERROR: SPRITE_EXEC_TIMEOUT_MS (${SPRITE_EXEC_TIMEOUT_MS}) must be a whole number from 1000 to 600000"
     return 1
   fi
-  local out req curl_rc=0 max_time events started final ftype fcode ecode rc
+  local out req curl_rc=0 http="" max_time events started final ftype fcode ecode rc
   out=$(mktemp)
   req=$(jq -cn --arg script "$SPRITE_SCRIPT" --argjson t "$SPRITE_EXEC_TIMEOUT_MS" \
     '{argv: ["bash", "-l", $script], timeout_ms: $t}')
@@ -68,13 +68,13 @@ run_on_sprite() {
   # No --retry: the POST starts a run, so a retry after a dropped connection
   # would start a second one. Both version headers are sent because the docs
   # name both; an unknown header is ignored.
-  curl -sS --fail-with-body --max-time "$max_time" -o "$out" \
+  http=$(curl -sS --fail-with-body --max-time "$max_time" -o "$out" -w '%{http_code}' \
     -X POST -H "Authorization: Bearer ${SPRITES_TOKEN}" \
     -H "Content-Type: application/json" \
     -H "Sprites-Api-Version: ${SPRITES_API_VERSION}" \
     -H "Sprites-Api-Beta: ${SPRITES_API_VERSION}" \
     --data-binary "$req" \
-    "https://api.sprites.dev/v1/sprites/${SPRITE_NAME}/exec" || curl_rc=$?
+    "https://api.sprites.dev/v1/sprites/${SPRITE_NAME}/exec") || curl_rc=$?
   # Lines that are not JSON are skipped rather than failing the parse.
   events=$(jq -cR 'fromjson? // empty | select(type == "object")' <"$out")
   rm -f "$out"
@@ -82,12 +82,27 @@ run_on_sprite() {
   jq -j 'select(.type == "stdout" or .type == "stderr") | .data // empty' <<<"$events"
   if [ "$curl_rc" -ne 0 ]; then
     case "$curl_rc" in
-      # DNS, connect, TLS, or an HTTP error status (22, sent before any output):
-      # the run never started.
-      6 | 7 | 22 | 35 | 60)
+      # DNS, connect or TLS failure: the request never reached the API.
+      6 | 7 | 35 | 60)
         log "ERROR: Sprites exec request failed before the run started (curl exit ${curl_rc})"
-        [ -n "$events" ] && log "response: $(jq -c 'select(.type == "error" or .error != null)' <<<"$events" | tail -1)"
         return 1
+        ;;
+      # An HTTP error status, sent before any output. A 4xx is the API
+      # refusing the request (bad token, unknown sprite, bad body, rate
+      # limit), so nothing started. A 5xx may come from a gateway after the
+      # API took the request, so the run may have started.
+      22)
+        [ -n "$events" ] && log "response: $(jq -c 'select(.type == "error" or .error != null)' <<<"$events" | tail -1)"
+        case "$http" in
+          4??)
+            log "ERROR: Sprites exec refused the request (HTTP ${http}); the run never started"
+            return 1
+            ;;
+          *)
+            log "ERROR: Sprites exec answered HTTP ${http:-unknown}; the sprite may still be running"
+            return 2
+            ;;
+        esac
         ;;
       # Anything else (28 timeout, 18/52/56 dropped mid-stream) happened after
       # the run may have started.
@@ -97,7 +112,9 @@ run_on_sprite() {
         ;;
     esac
   fi
-  started=$(jq -r 'select(.type == "exec_status") | "yes"' <<<"$events" | head -1)
+  # The run started if the API accepted it (exec_status) or the command
+  # produced any output, even when the acceptance line is missing.
+  started=$(jq -r 'select(.type == "exec_status" or .type == "stdout" or .type == "stderr") | "yes"' <<<"$events" | head -1)
   final=$(jq -c 'select(.type == "exec" or .type == "error")' <<<"$events" | tail -1)
   ftype=$(jq -r '.type // empty' <<<"$final")
   if [ "$ftype" = error ]; then
