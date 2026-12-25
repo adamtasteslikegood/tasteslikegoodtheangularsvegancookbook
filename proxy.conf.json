@@ -41,6 +41,12 @@
     "changeOrigin": true,
     "logLevel": "debug"
   },
+  "/api/agent/tools": {
+    "target": "http://localhost:5000",
+    "secure": false,
+    "changeOrigin": true,
+    "logLevel": "debug"
+  },
   "/browse": {
     "target": "http://localhost:5000",
     "secure": false,
