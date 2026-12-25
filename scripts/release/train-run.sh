@@ -573,8 +573,8 @@ PY
   say ""
   warn "STILL YOURS: replace the CHANGELOG TODO with real prose, then:"
   info "  npx prettier --write CHANGELOG.md package.json package-lock.json"
-  info "  ./scripts/release/train-verify.sh --for-release    # must exit 0"
-  info "  open the PR into dev — never straight to main"
+  info "  open and merge the PR into dev — never straight to main"
+  info "  then check out the merged dev and run ./scripts/release/train-verify.sh --for-release"
 }
 
 # ── modes ───────────────────────────────────────────────────────────────────
@@ -713,10 +713,31 @@ warn "The freeze is already open: dev→main merges dev's LIVE tip, so anything"
 warn "landing on dev between now and the merge ships silently, outside the CHANGELOG."
 
 if confirm "RELEASE" "Open the cookbook dev → main release PR? (opening only — merging stays manual)"; then
-  run gh pr create --base main --head dev \
+  git fetch origin --prune --quiet && git -C Backend fetch origin --prune --quiet ||
+    die "fetch failed — cannot verify the release against current refs"
+  verified_sha=$(git rev-parse origin/dev) || die "cannot resolve origin/dev"
+  [ "$(git rev-parse HEAD)" = "$verified_sha" ] ||
+    die "checkout must match origin/dev before release verification"
+  [ -z "$(git status --porcelain --untracked-files=no)" ] &&
+    [ -z "$(git -C Backend status --porcelain --untracked-files=normal)" ] ||
+    die "checkout and Backend must be clean before release verification"
+  [ "$(git -C Backend rev-parse HEAD)" = "$(git rev-parse origin/dev:Backend)" ] ||
+    die "Backend checkout must match the origin/dev gitlink"
+  "$SCRIPT_DIR/train-verify.sh" --for-release --no-fetch ||
+    die "strict release verification failed — no release PR opened"
+  [ "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$verified_sha" ] ||
+    die "origin/dev changed after verification — no release PR opened"
+  pr_url=$(gh pr create --base main --head dev \
     --title "release: v$VERSION [KAN-###]" \
-    --body "Release v$VERSION. Pointer $POINTER_SHORT (Backend main). Stations clean via train-verify --for-release. Merging this pushes the tag and deploys." \
-    && state_set 6 "done"
+    --body "Release v$VERSION. Pointer $(git rev-parse --short=12 origin/dev:Backend) (Backend main). Stations clean via train-verify --for-release for $verified_sha. Merging this pushes the tag and deploys.") ||
+    die "could not open release PR"
+  say "$pr_url"
+  if [ "$(gh pr view "$pr_url" --json headRefOid --jq .headRefOid)" != "$verified_sha" ]; then
+    gh pr comment "$pr_url" --body "Do not merge: the PR head could not be confirmed as verified commit $verified_sha. Reverify the current release head before proceeding." ||
+      warn "could not post the verification warning to $pr_url — warn reviewers manually"
+    die "release PR head could not be confirmed as $verified_sha — do not merge; reverify"
+  fi
+  state_set 6 "done"
   say ""
   info "Merge it with: gh pr merge <n> --merge     (merge commit; squash is blocked on main)"
   info "Then:          $0            # picks up at back-sync + verification"
