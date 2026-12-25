@@ -18,24 +18,33 @@ gets the release date and the Backend `main` SHA that carries the same tree.
 - Nutrition per serving on published recipe pages, with the same figures as
   `nutrition` in the Recipe JSON-LD. It is computed from the ingredient list
   against USDA FoodData Central (SR Legacy 2018-04, Foundation Foods 2026-10
-  and pinned Branded records) and rounded the way a US nutrition label rounds.
-  A recipe shows no nutrition unless every ingredient line resolves and it has
-  a whole number of servings. The page names each stand-in food and marks any
-  ingredient whose counted amount differs from the listed one (KAN-424).
+  and pinned Branded records), with one CalorieKing entry for aquafaba, and
+  rounded the way a US nutrition label rounds. A recipe shows no nutrition
+  unless every ingredient line resolves and it has a whole number of servings.
+  The page names each stand-in food and marks a vague amount or a drained can
+  that was counted differently from the listed amount. Items that are not
+  eaten, such as bay leaves and tea bags, count as zero without a note
+  (KAN-424).
 - Nutrition is stored per recipe with its source and date. Publishing a recipe
   computes it, and a public recipe page computes it when the stored result is
   missing or out of date. `scripts/recipe_nutrition_report.py` lists the
   recipes skipped and why (KAN-424).
-- Each published recipe gets a stored cuisine from a closed list, or `none`
-  when no single cuisine fits. The metadata engine decides it once: a cuisine
-  tag decides without a model call, otherwise one short model question. The
-  Recipe JSON-LD reads `recipeCuisine` from the stored value and keeps using
-  the cuisine tags until a decision exists. Existing titles and descriptions
-  are not rebuilt. `scripts/recipe_cuisine_report.py` lists recipes still
-  undecided (KAN-423).
+- Published recipes get a stored cuisine from a closed list, or `none` when
+  no single cuisine fits. The metadata engine queues the decision when a
+  recipe is published or its page is read. A cuisine tag decides without a
+  model call; otherwise it asks the model one short question, and asks again
+  later when the answer is not on the list. The first stored decision stands.
+  The Recipe JSON-LD reads `recipeCuisine` from the stored value and uses the
+  cuisine tags until a decision exists. This change does not rebuild existing
+  titles or descriptions. `scripts/recipe_cuisine_report.py` lists recipes
+  still undecided (KAN-423).
 
 ### Changed
 
+- More tags count as a cuisine: regional names such as Lebanese, Tuscan and
+  Jamaican, and the "-inspired" and "style" forms of each cuisine tag. These
+  tags fill `recipeCuisine` and are left out of the JSON-LD `keywords`, even
+  before a stored decision exists (KAN-423).
 - Two additive database migrations: `a7c3e9d1b5f2` adds
   `recipe_metadata.cuisine`, and `b4d8f2a6c1e3` adds the `recipe_nutrition`
   table (KAN-423, KAN-424).
