@@ -137,7 +137,7 @@ steps:
       - --memory=1Gi
       - --parallelism=1
       - --tasks=1
-      - --set-env-vars=FLASK_APP=app.py,FLASK_ENV=production,VALKEY_HOST=10.128.0.11,VALKEY_AUTH_MODE=iam,GOOGLE_CLIENT_ID=746675616486-ssnh50hs4fls688m7bvjqtpak7ob8qu1.apps.googleusercontent.com,FRONTEND_URL=https://www.tasteslikegood.org,SESSION_COOKIE_DOMAIN=.tasteslikegood.org,GCS_BUCKET_NAME=tasteslikegood-recipe-images,GCP_PROJECT_ID=comdottasteslikegood,PUBSUB_INVOKER_SA=pubsub-pusher@comdottasteslikegood.iam.gserviceaccount.com,GEMINI_DEFAULT_MODEL=gemini-3.8-flash,GEMINI_IMAGE_MODEL=gemini-nano-banana-2.1
+      - --set-env-vars=FLASK_APP=app.py,FLASK_ENV=production,VALKEY_HOST=10.128.0.11,VALKEY_AUTH_MODE=iam,GOOGLE_CLIENT_ID=746675616486-ssnh50hs4fls688m7bvjqtpak7ob8qu1.apps.googleusercontent.com,FRONTEND_URL=https://www.tasteslikegood.org,SESSION_COOKIE_DOMAIN=.tasteslikegood.org,GCS_BUCKET_NAME=tasteslikegood-recipe-images,GCP_PROJECT_ID=comdottasteslikegood,PUBSUB_INVOKER_SA=pubsub-pusher@comdottasteslikegood.iam.gserviceaccount.com,GEMINI_DEFAULT_MODEL=gemini-3.8-flash,GEMINI_IMAGE_MODEL=gemini-nano-banana-2.1,GEMINI_STEP_IMAGE_MODEL=gemini-3.1-flash-lite-image
       # VALKEY_CA_CERT: without it the app factory's Valkey client fails TLS
       # verification (CERTIFICATE_VERIFY_FAILED) on every Job run and falls
       # back to SimpleCache — harmless for a migration, but it spams error
@@ -197,7 +197,7 @@ steps:
       - --memory=1Gi
       - --parallelism=1
       - --tasks=1
-      - --set-env-vars=FLASK_APP=app.py,FLASK_ENV=production,IMAGE_REPAIR_LIMIT=10,VALKEY_HOST=10.128.0.11,VALKEY_AUTH_MODE=iam,GOOGLE_CLIENT_ID=746675616486-ssnh50hs4fls688m7bvjqtpak7ob8qu1.apps.googleusercontent.com,FRONTEND_URL=https://www.tasteslikegood.org,SESSION_COOKIE_DOMAIN=.tasteslikegood.org,GCS_BUCKET_NAME=tasteslikegood-recipe-images,GCP_PROJECT_ID=comdottasteslikegood,PUBSUB_INVOKER_SA=pubsub-pusher@comdottasteslikegood.iam.gserviceaccount.com,GEMINI_DEFAULT_MODEL=gemini-3.8-flash,GEMINI_IMAGE_MODEL=gemini-nano-banana-2.1
+      - --set-env-vars=FLASK_APP=app.py,FLASK_ENV=production,IMAGE_REPAIR_LIMIT=10,VALKEY_HOST=10.128.0.11,VALKEY_AUTH_MODE=iam,GOOGLE_CLIENT_ID=746675616486-ssnh50hs4fls688m7bvjqtpak7ob8qu1.apps.googleusercontent.com,FRONTEND_URL=https://www.tasteslikegood.org,SESSION_COOKIE_DOMAIN=.tasteslikegood.org,GCS_BUCKET_NAME=tasteslikegood-recipe-images,GCP_PROJECT_ID=comdottasteslikegood,PUBSUB_INVOKER_SA=pubsub-pusher@comdottasteslikegood.iam.gserviceaccount.com,GEMINI_DEFAULT_MODEL=gemini-3.8-flash,GEMINI_IMAGE_MODEL=gemini-nano-banana-2.1,GEMINI_STEP_IMAGE_MODEL=gemini-3.1-flash-lite-image
       - --set-secrets=GOOGLE_API_KEY=GOOGLE_API_KEY:latest,FLASK_SECRET_KEY=FLASK_SECRET_KEY:latest,GOOGLE_CLIENT_SECRET=GOOGLE_CLIENT_SECRET:latest,DATABASE_URL=DATABASE_URL:latest,VALKEY_CA_CERT=VALKEY_CA_CERT:latest
       - --set-cloudsql-instances=comdottasteslikegood:us-central1:vegangenius-db
       - --network=default
@@ -238,7 +238,53 @@ steps:
       - --memory=4Gi
       - --parallelism=1
       - --tasks=1
-      - --set-env-vars=FLASK_APP=app.py,FLASK_ENV=production,VALKEY_HOST=10.128.0.11,VALKEY_AUTH_MODE=iam,GOOGLE_CLIENT_ID=746675616486-ssnh50hs4fls688m7bvjqtpak7ob8qu1.apps.googleusercontent.com,FRONTEND_URL=https://www.tasteslikegood.org,SESSION_COOKIE_DOMAIN=.tasteslikegood.org,GCS_BUCKET_NAME=tasteslikegood-recipe-images,GCP_PROJECT_ID=comdottasteslikegood,PUBSUB_INVOKER_SA=pubsub-pusher@comdottasteslikegood.iam.gserviceaccount.com,GEMINI_DEFAULT_MODEL=gemini-3.8-flash,GEMINI_IMAGE_MODEL=gemini-nano-banana-2.1
+      - --set-env-vars=FLASK_APP=app.py,FLASK_ENV=production,VALKEY_HOST=10.128.0.11,VALKEY_AUTH_MODE=iam,GOOGLE_CLIENT_ID=746675616486-ssnh50hs4fls688m7bvjqtpak7ob8qu1.apps.googleusercontent.com,FRONTEND_URL=https://www.tasteslikegood.org,SESSION_COOKIE_DOMAIN=.tasteslikegood.org,GCS_BUCKET_NAME=tasteslikegood-recipe-images,GCP_PROJECT_ID=comdottasteslikegood,PUBSUB_INVOKER_SA=pubsub-pusher@comdottasteslikegood.iam.gserviceaccount.com,GEMINI_DEFAULT_MODEL=gemini-3.8-flash,GEMINI_IMAGE_MODEL=gemini-nano-banana-2.1,GEMINI_STEP_IMAGE_MODEL=gemini-3.1-flash-lite-image
+      - --set-secrets=GOOGLE_API_KEY=GOOGLE_API_KEY:latest,FLASK_SECRET_KEY=FLASK_SECRET_KEY:latest,GOOGLE_CLIENT_SECRET=GOOGLE_CLIENT_SECRET:latest,DATABASE_URL=DATABASE_URL:latest,VALKEY_CA_CERT=VALKEY_CA_CERT:latest
+      - --set-cloudsql-instances=comdottasteslikegood:us-central1:vegangenius-db
+      - --network=default
+      - --subnet=default
+      - --vpc-egress=private-ranges-only
+      - --quiet
+
+  # KAN-472: step-sketch backfill Job. Deploy-only — builds never execute it.
+  # It draws the step sketches that published recipes still lack and ends with
+  # a report of every recipe and step still without one, with the reason
+  # (Backend scripts/backfill_step_images.py). New publications get theirs from
+  # the flask-backend worker; this Job is for recipes that were public before
+  # the feature shipped, and for anything the queue missed. Unlike the
+  # image-repair Job it calls Gemini itself, so it depends on the
+  # GOOGLE_API_KEY secret and the step-image model pinned below, and it writes
+  # to the recipe image bucket. It needs Valkey too: a claim there keeps the
+  # Job and the worker from drawing the same recipe at once.
+  #
+  # The default args are a dry run: a bare execution prints the report and
+  # draws nothing. A real run overrides them, for example
+  # `gcloud run jobs execute flask-backend-step-images --args=scripts/backfill_step_images.py,--limit,3`
+  # for a trial on three recipes, then `--args=scripts/backfill_step_images.py`
+  # for the rest. A run is resumable: steps that have a sketch are skipped.
+  # Four hours covers the first full run (about 1,100 steps at 6 to 8 seconds).
+  # It waits for the migration: the script reads recipe_step_image, so the Job
+  # must not move to an image whose schema is not there yet.
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    id: 'Deploy Step Sketch Backfill Job'
+    waitFor: ['Execute Migrate Job']
+    entrypoint: gcloud
+    args:
+      - run
+      - jobs
+      - deploy
+      - flask-backend-step-images
+      - --image=$_IMAGE_REGISTRY/flask-backend:$SHORT_SHA
+      - --region=$_REGION
+      - --command=python
+      - --args=scripts/backfill_step_images.py,--dry-run
+      - --max-retries=0
+      - --task-timeout=14400
+      - --cpu=1
+      - --memory=1Gi
+      - --parallelism=1
+      - --tasks=1
+      - --set-env-vars=FLASK_APP=app.py,FLASK_ENV=production,VALKEY_HOST=10.128.0.11,VALKEY_AUTH_MODE=iam,GOOGLE_CLIENT_ID=746675616486-ssnh50hs4fls688m7bvjqtpak7ob8qu1.apps.googleusercontent.com,FRONTEND_URL=https://www.tasteslikegood.org,SESSION_COOKIE_DOMAIN=.tasteslikegood.org,GCS_BUCKET_NAME=tasteslikegood-recipe-images,GCP_PROJECT_ID=comdottasteslikegood,PUBSUB_INVOKER_SA=pubsub-pusher@comdottasteslikegood.iam.gserviceaccount.com,GEMINI_DEFAULT_MODEL=gemini-3.8-flash,GEMINI_IMAGE_MODEL=gemini-nano-banana-2.1,GEMINI_STEP_IMAGE_MODEL=gemini-3.1-flash-lite-image
       - --set-secrets=GOOGLE_API_KEY=GOOGLE_API_KEY:latest,FLASK_SECRET_KEY=FLASK_SECRET_KEY:latest,GOOGLE_CLIENT_SECRET=GOOGLE_CLIENT_SECRET:latest,DATABASE_URL=DATABASE_URL:latest,VALKEY_CA_CERT=VALKEY_CA_CERT:latest
       - --set-cloudsql-instances=comdottasteslikegood:us-central1:vegangenius-db
       - --network=default
@@ -295,7 +341,7 @@ steps:
       # 0 is a user id no account has. It is 0 rather than empty so the
       # switch does not depend on how an empty value reaches the container.
       # To turn the name on, set the account ids here.
-      - --set-env-vars=FLASK_ENV=production,VALKEY_HOST=10.128.0.11,VALKEY_AUTH_MODE=iam,GOOGLE_CLIENT_ID=746675616486-ssnh50hs4fls688m7bvjqtpak7ob8qu1.apps.googleusercontent.com,FRONTEND_URL=https://www.tasteslikegood.org,SESSION_COOKIE_DOMAIN=.tasteslikegood.org,GCS_BUCKET_NAME=tasteslikegood-recipe-images,GCP_PROJECT_ID=comdottasteslikegood,PUBSUB_INVOKER_SA=pubsub-pusher@comdottasteslikegood.iam.gserviceaccount.com,GEMINI_DEFAULT_MODEL=gemini-3.8-flash,GEMINI_IMAGE_MODEL=gemini-nano-banana-2.1,AGENT_TOOLS_READ=true,AGENT_TOOLS_GENERATE_TEXT=false,AGENT_TOOLS_GENERATE_IMAGE=false,BRAND_AUTHOR_USER_IDS=0,FEEDBACK_MODERATION_EMAIL_ENABLED=false,FEEDBACK_MODERATION_EMAIL_FROM=,FEEDBACK_MODERATION_EMAIL_SERVICE_ACCOUNT=
+      - --set-env-vars=FLASK_ENV=production,VALKEY_HOST=10.128.0.11,VALKEY_AUTH_MODE=iam,GOOGLE_CLIENT_ID=746675616486-ssnh50hs4fls688m7bvjqtpak7ob8qu1.apps.googleusercontent.com,FRONTEND_URL=https://www.tasteslikegood.org,SESSION_COOKIE_DOMAIN=.tasteslikegood.org,GCS_BUCKET_NAME=tasteslikegood-recipe-images,GCP_PROJECT_ID=comdottasteslikegood,PUBSUB_INVOKER_SA=pubsub-pusher@comdottasteslikegood.iam.gserviceaccount.com,GEMINI_DEFAULT_MODEL=gemini-3.8-flash,GEMINI_IMAGE_MODEL=gemini-nano-banana-2.1,GEMINI_STEP_IMAGE_MODEL=gemini-3.1-flash-lite-image,AGENT_TOOLS_READ=true,AGENT_TOOLS_GENERATE_TEXT=false,AGENT_TOOLS_GENERATE_IMAGE=false,BRAND_AUTHOR_USER_IDS=0,FEEDBACK_MODERATION_EMAIL_ENABLED=false,FEEDBACK_MODERATION_EMAIL_FROM=,FEEDBACK_MODERATION_EMAIL_SERVICE_ACCOUNT=
       # VALKEY_CA_CERT: Memorystore's Google-managed CA, trusted by the Flask
       # IAM Valkey client (Backend/utils/valkey_auth.py) so the response cache
       # (Flask-Caching) uses shared Valkey instead of silently degrading to a
