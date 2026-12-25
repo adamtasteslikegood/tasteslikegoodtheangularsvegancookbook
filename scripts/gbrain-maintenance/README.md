@@ -10,7 +10,7 @@ Railway is the scheduler, and the hermes sprite does the work:
 
 ```
 Railway cron (30 16 * * * UTC)
-  └─ run.sh: POST https://api.sprites.dev/v1/sprites/<sprite>/exec   ← wakes the sprite
+  └─ run.sh: POST https://api.sprites.dev/v1/sprites/<sprite>/exec   ← starts the sprite if it is stopped
        └─ sprite: ~/.hermes/scripts/gbrain-remote-run.sh (waits; output → Railway logs)
             ├─ gbrain-maintain.sh: pull + sync each code source, extract, embed, doctor
             └─ hermes cron tick: runs any due agent job (the Monday gbrain-brain-check)
@@ -20,8 +20,11 @@ Why it is built like this:
 
 - **A sprite sleeps, and hermes cron does not wake it.** Between 2026-10-13
   21:30 and 2026-10-16 03:30 the sprite's `gbrain-maintain` job missed every
-  run. An exec request wakes it, and `run.sh` holds that request open until the
-  run finishes, so the sprite stays awake for the whole run.
+  run. An exec request starts it, and `run.sh` holds that request open until
+  the run finishes, so the sprite stays awake for the whole run. The sprite is
+  a Sprites 2 sprite: an exec starts a stopped one in seconds, so there is no
+  wake step. (The Sprites 1 sprite took minutes to cold boot, which the wake
+  probe from #3899 waited out; this Sprites 2 sprite replaces it.)
 - **Maintenance needs fresh code to be useful.** `extract --stale` and
   `embed --stale` only process pages a sync changed. Code sync used to happen
   only on the laptop, so a remote run had nothing to do. The sprite now keeps
@@ -62,35 +65,30 @@ so it is not registered twice. Then:
 3. On the sprite, clone the same branch to `/home/allisone/.gbrain/clones/<id>`
    and add `<id> <branch>` to the `SOURCES` list in `gbrain-maintain.sh`.
 
-`run.sh` reads the sprite's result two ways, and both must agree. The HTTP
-exec response ends with an exit frame (byte 3, then the process exit code),
-and `gbrain-remote-run.sh` prints `EXIT=<n>` as its last output line and exits
-with the same code. The format has no frame lengths, so the exit frame is read
-as the last two bytes of the body. `test_run.sh` covers these cases with a
-mocked curl: `bash scripts/gbrain-maintenance/test_run.sh`.
+`run.sh` reads the sprite's result two ways, and both must agree. The Sprites 2
+HTTP exec response is NDJSON: an `exec_status` event once the command is
+accepted, `stdout` and `stderr` events as output arrives, then a final `exec`
+event with the process's `exit_status`, or an `error` event. And
+`gbrain-remote-run.sh` prints `EXIT=<n>` as its last output line and exits
+with the same code. `run.sh` writes the command's output to this service's
+log, then reads the final event and the last `EXIT=` line, from the `stdout` events and from the final event's own copy of stdout. `test_run.sh`
+covers these cases with a mocked curl:
+`bash scripts/gbrain-maintenance/test_run.sh`.
 
-| Sprite result                                                                                                                           | `run.sh` does                                       | Exit |
-| --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | ---- |
-| process exit 0 and `EXIT=0`                                                                                                             | nothing more                                        | 0    |
-| process exit 0 and `EXIT=75` (another run holds the lock)                                                                               | logs a WARN, nothing more, to avoid an overlap      | 0    |
-| run never started (no token, connect/TLS failure, HTTP error status), or it finished with a non-zero exit or no `EXIT=0`/`EXIT=75` line | runs the fallback below                             | 1    |
-| as above, and a fallback phase also failed                                                                                              | runs the fallback below                             | 2    |
-| request broke off mid-run (timeout, dropped connection) or the response has no exit frame                                               | skips the fallback: the sprite may still be running | 3    |
+The request sends `argv` (`bash -l <SPRITE_SCRIPT>`) and `timeout_ms`, with
+both the `Sprites-Api-Version` and `Sprites-Api-Beta` headers, because the
+Sprites 2 docs name both. The sprite kills a command at `timeout_ms`, at most
+600000 (10 minutes), and ends the stream with an `exec_timeout` error.
+Nightly runs took 1 to 2.5 minutes in December 2026, but a full re-sync of a
+source can take longer: run that by hand on the sprite.
 
-Before that run, `run.sh` wakes the sprite with a no-op exec (`true`) and
-retries it every `SPRITE_WAKE_INTERVAL` seconds (default 20) for up to
-`SPRITE_WAKE_MAX_SECS` (default 420). A cold boot can take minutes, while the
-exec API gives up on a process after 30s with a 503; between Nov 20 and Dec 1
-2026 every crash alert came from one of those cold boots. The probe is safe to
-retry because it changes nothing and a 503 means no process started. Only a
-503, another 5xx, a 429 or a network failure is retried; any other status (a
-bad token's 401 or 403, a wrong `SPRITE_NAME`'s 404) goes straight to the
-fallback. If the sprite is still not up at the deadline, the run counts as
-never started and the fallback runs. Each probe's timeout is capped to the
-remaining budget, and when the next wait would reach the deadline the
-fallback starts at once instead of sleeping. The first probe is always sent,
-with at least a one-second timeout, so even a zero-second budget probes once
-before fallback.
+| Sprite result                                                                                                                                                                                                                                                                                                                   | `run.sh` does                                       | Exit |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | ---- |
+| process exit 0 and `EXIT=0`                                                                                                                                                                                                                                                                                                     | nothing more                                        | 0    |
+| process exit 0 and `EXIT=75` (another run holds the lock)                                                                                                                                                                                                                                                                       | logs a WARN, nothing more, to avoid an overlap      | 0    |
+| run never started (no token or sprite name, connect/TLS failure, an HTTP 4xx refusal, an `error` event before any `exec_status` or output), it was killed at `timeout_ms`, or it finished with a non-zero exit or no `EXIT=0`/`EXIT=75` line                                                                                    | runs the fallback below                             | 1    |
+| as above, and a fallback phase also failed                                                                                                                                                                                                                                                                                      | runs the fallback below                             | 2    |
+| request broke off mid-run (timeout, dropped connection), an HTTP 5xx (a gateway may have passed the request on), another `error` event after the run started or after a corrupt or unknown line, a final `exec` event without a whole-number `exit_status`, streamed and final `EXIT=` markers that disagree, or no final event | skips the fallback: the sprite may still be running | 3    |
 
 The real exec request is never retried, and the fallback never runs while the
 sprite might still be working: either would start a second run against the
@@ -156,7 +154,7 @@ that `config plan` keeps the `30 16 * * *` cron schedule and the `NEVER`
 restart policy before you apply.
 
 Before the first `config plan`, open Dashboard → gbrain-maintenance →
-Variables. If `SPRITE_NAME`, `SPRITE_SCRIPT`, `SPRITE_WAKE_MAX_SECS`, `SPRITE_WAKE_INTERVAL` or `EMBED_MAX_USD` is set there, add it to `env`
+Variables. If `SPRITE_NAME`, `SPRITE_SCRIPT`, `SPRITE_EXEC_TIMEOUT_MS`, `SPRITES_API_VERSION` or `EMBED_MAX_USD` is set there, add it to `env`
 in `.railway/railway.ts` with `preserve()`. Otherwise `config plan` rejects
 the service for an undeclared variable.
 
@@ -173,18 +171,21 @@ the fallback uses. After a `GBRAIN_COMMIT` bump, also run the smoke check under
 Service variables (Dashboard → gbrain-maintenance → Variables):
 
 - `SPRITES_TOKEN`: Sprites API token for the `adam-schoen` org. Without it,
-  every run goes straight to the fallback and exits 1.
-- `SPRITE_NAME`: optional, default `spawn-sprite-hermes222`.
+  every run goes straight to the fallback and exits 1. A token scoped to the
+  one sprite is enough: Sprites 2 can mint narrower tokens.
+- `SPRITE_NAME`: required, the Sprites 2 sprite's name. There is no default;
+  without it every run goes straight to the fallback and exits 1. Add it to
+  the partial with `preserve()` before you set it.
 - `SPRITE_SCRIPT`: optional, the script run on the sprite, default
   `/home/sprite/.hermes/scripts/gbrain-remote-run.sh`.
 - `GBRAIN_DATABASE_URL`: the gbrain DB URL; used by the fallback.
 - `OPENAI_API_KEY`: embeddings only; used by the fallback. Scope the key to
   the embeddings endpoint and model listing; nothing here needs chat access.
-- `SPRITE_WAKE_MAX_SECS`: optional, how long to keep waking a cold sprite
-  before falling back (range `0`–`86400`, default `420`).
-- `SPRITE_WAKE_INTERVAL`: optional, seconds between wake probes (default `20`,
-  range `1`–`3600`). An invalid timing value skips the wait and goes straight
-  to the fallback.
+- `SPRITE_EXEC_TIMEOUT_MS`: optional, how long the sprite may run the
+  command before it kills it (range `1000`–`600000`, default `600000`). An
+  invalid value sends no request and goes straight to the fallback.
+- `SPRITES_API_VERSION`: optional, the Sprites 2 API version sent in the
+  headers (default `2026-12-01`).
 - `EMBED_MAX_USD`: optional per-run embedding spend cap (default `1`).
   Without a terminal, `gbrain embed` exits 3 unless a cap is passed.
 
@@ -216,7 +217,7 @@ The smoke check proves the pin builds and its CLI starts. It does not reach
 the brain. A sprite-path run never invokes this gbrain, so without the check a
 bad pin first shows up during a sprite outage.
 
-## The sprite side (`spawn-sprite-hermes222`)
+## The sprite side (the Sprites 2 sprite in `SPRITE_NAME`)
 
 These files live on the sprite, not in this repo. List the hermes jobs with
 `hermes cron list` and their history with `hermes cron runs`.
