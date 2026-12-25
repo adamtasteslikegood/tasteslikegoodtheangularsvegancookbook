@@ -6,6 +6,82 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.8.9] - unreleased
+
+Staging candidate, not released. Backend `dev` is pinned at
+`7b789d4679e4e9b5cca5e7865f67073f0fb4d7e8` (tree
+`9f924cb36dbbbd6db650c38ba3dce162a251009a`). Before the release this section
+gets the release date and the Backend `main` SHA that carries the released
+tree.
+
+### Added
+
+- Nutrition per serving on published recipe pages, with the same figures as
+  `nutrition` in the Recipe JSON-LD. It is computed from the ingredient list
+  against USDA FoodData Central (SR Legacy 2018-04, Foundation Foods 2026-10
+  and pinned Branded records), with one CalorieKing entry for aquafaba, and
+  rounded the way a US nutrition label rounds. A recipe shows no nutrition
+  unless every ingredient line resolves and it has a whole number of servings.
+  The page names each stand-in food and marks a vague amount or a drained can
+  that was counted differently from the listed amount. Items that are not
+  eaten, such as bay leaves and tea bags, count as zero without a note
+  (KAN-424).
+- A recipe also shows no nutrition when a note leaves the food or its weight
+  unclear, such as "not drained" on canned chickpeas or "not cooked" on white
+  rice. Lasagna noodles listed cooked by weight show none either, like other
+  dry pasta (KAN-424).
+- Nutrition is stored per recipe with its source and date. Publishing a recipe
+  computes it, and a public recipe page computes it when the stored result is
+  missing or out of date. `scripts/recipe_nutrition_report.py` lists the
+  recipes skipped and why (KAN-424).
+- Published recipes get a stored cuisine from a closed list, or `none` when
+  no single cuisine fits. The metadata engine queues the decision when a
+  recipe is published or its page is read. A cuisine tag decides without a
+  model call; otherwise it asks the model one short question, and asks again
+  later when the answer is not on the list. A decision stored on a metadata
+  version is not overwritten.
+  The Recipe JSON-LD reads `recipeCuisine` from the stored value and uses the
+  cuisine tags until a decision exists. This change does not rebuild existing
+  titles or descriptions. `scripts/recipe_cuisine_report.py` lists recipes
+  still undecided (KAN-423).
+
+### Changed
+
+- More tags count as a cuisine: regional names such as Lebanese, Tuscan and
+  Jamaican, and the "-inspired" and "style" forms of each cuisine tag. These
+  tags fill `recipeCuisine` and are left out of the JSON-LD `keywords`, even
+  before a stored decision exists (KAN-423).
+- Two additive database migrations: `a7c3e9d1b5f2` adds
+  `recipe_metadata.cuisine`, and `b4d8f2a6c1e3` adds the `recipe_nutrition`
+  table (KAN-423, KAN-424).
+- The high-protein hub text says recipe pages show nutrition per serving when
+  every ingredient could be counted (KAN-424).
+- Cookbook dependencies: Angular 22.3.4 with `@angular/build` and
+  `@angular/cli` 22.3.2, dd-trace 6.32.0, ioredis 6.2.0, express-rate-limit
+  8.7.6, google-auth-library 11.4.1, Secret Manager 8.1.1,
+  `@datadog/browser-rum-slim` 7.22.0, Vite 8.4.5, Vitest and
+  `@vitest/coverage-v8` 5.1.2, `@types/node` 26.6.12, globals 17.15.1,
+  postcss-selector-parser 7.2.1, domutils 4.1.2, and the lint group (ESLint
+  10.17.0, `@typescript-eslint/eslint-plugin` and parser 8.77.0,
+  eslint-config-prettier 10.2.0 and Prettier 3.10.3).
+- Build and CI dependencies: the Backend uv export image 0.14.0, the CodeQL
+  action v4.39.7 in Backend, and the cookbook's GitHub Actions group.
+
+### Fixed
+
+- The publish switch checks the recipe's state on the server when the recipe
+  opens, when the tab regains focus and before it acts. If another tab or
+  device changed the state, the switch shows the server's state, tells the
+  user, and drops the stale action instead of sending the opposite one. A
+  failed check keeps the last known state and offers Retry (KAN-334).
+- A manually written recipe that still carries an old `sourceSlug` gets the
+  explanation for manual recipes, not the one for saved copies (KAN-334).
+- The production build's final Valkey health step runs on a Python image
+  pinned by digest, which has both `curl` and `python3`. The v0.8.8 build
+  failed at that step after both services had deployed (KAN-575).
+- The GBrain maintenance cron waits for a cold-booting sprite before it sends
+  the run, instead of failing after 30 seconds.
+
 ## [0.8.8] - 2026-12-14
 
 Backend `main` is pinned at `a44089518de2522508e3ce20f5dc58c627e4770f`.
