@@ -26,10 +26,10 @@ tree.
   that was counted differently from the listed amount. Items that are not
   eaten, such as bay leaves and tea bags, count as zero without a note
   (KAN-424).
-- A recipe also shows no nutrition when a canned food, or a food with a
-  separate drained or cooked entry, is listed as not drained, not rinsed or
-  not cooked: the note does not say which food to count. Lasagna noodles
-  listed cooked by weight show none either, like other dry pasta (KAN-424).
+- A recipe also shows no nutrition when a note leaves the food or its weight
+  unclear, such as "not drained" on canned chickpeas or "not cooked" on white
+  rice. Lasagna noodles listed cooked by weight show none either, like other
+  dry pasta (KAN-424).
 - Nutrition is stored per recipe with its source and date. Publishing a recipe
   computes it, and a public recipe page computes it when the stored result is
   missing or out of date. `scripts/recipe_nutrition_report.py` lists the
