@@ -9,9 +9,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [0.8.9] - unreleased
 
 Staging candidate, not released. Backend `dev` is pinned at
-`abe2bc8cfae3b2d5aaac21466d824164ab1467c7` (tree
-`764edb81dc62d5c6f675a4db1a252eda7d7a40c8`). Before the release this section
-gets the release date and the Backend `main` SHA that carries the same tree.
+`7b789d4679e4e9b5cca5e7865f67073f0fb4d7e8` (tree
+`9f924cb36dbbbd6db650c38ba3dce162a251009a`). Before the release this section
+gets the release date and the Backend `main` SHA that carries the released
+tree.
 
 ### Added
 
@@ -25,6 +26,10 @@ gets the release date and the Backend `main` SHA that carries the same tree.
   that was counted differently from the listed amount. Items that are not
   eaten, such as bay leaves and tea bags, count as zero without a note
   (KAN-424).
+- A recipe also shows no nutrition when a canned food, or a food with a
+  separate drained or cooked entry, is listed as not drained, not rinsed or
+  not cooked: the note does not say which food to count. Lasagna noodles
+  listed cooked by weight show none either, like other dry pasta (KAN-424).
 - Nutrition is stored per recipe with its source and date. Publishing a recipe
   computes it, and a public recipe page computes it when the stored result is
   missing or out of date. `scripts/recipe_nutrition_report.py` lists the
@@ -33,7 +38,8 @@ gets the release date and the Backend `main` SHA that carries the same tree.
   no single cuisine fits. The metadata engine queues the decision when a
   recipe is published or its page is read. A cuisine tag decides without a
   model call; otherwise it asks the model one short question, and asks again
-  later when the answer is not on the list. The first stored decision stands.
+  later when the answer is not on the list. A decision stored on a metadata
+  version is not overwritten.
   The Recipe JSON-LD reads `recipeCuisine` from the stored value and uses the
   cuisine tags until a decision exists. This change does not rebuild existing
   titles or descriptions. `scripts/recipe_cuisine_report.py` lists recipes
@@ -50,13 +56,14 @@ gets the release date and the Backend `main` SHA that carries the same tree.
   table (KAN-423, KAN-424).
 - The high-protein hub text says recipe pages show nutrition per serving when
   every ingredient could be counted (KAN-424).
-- Cookbook dependencies: Angular 22.3.3 with `@angular/build` and
-  `@angular/cli` 22.3.1, dd-trace 6.29.0, ioredis 6.2.0, express-rate-limit
-  8.7.6, google-auth-library 11.4.1, `@datadog/browser-rum-slim` 7.21.0, Vite
-  8.4.3, `@vitest/coverage-v8` 5.1.2, `@types/node` 26.6.12,
-  postcss-selector-parser 7.2.1, and the lint group (ESLint 10.17.0,
-  `@typescript-eslint/eslint-plugin` 8.76.0, eslint-config-prettier 10.2.0 and
-  Prettier 3.10.3).
+- Cookbook dependencies: Angular 22.3.4 with `@angular/build` and
+  `@angular/cli` 22.3.2, dd-trace 6.32.0, ioredis 6.2.0, express-rate-limit
+  8.7.6, google-auth-library 11.4.1, Secret Manager 8.1.1,
+  `@datadog/browser-rum-slim` 7.22.0, Vite 8.4.5, Vitest and
+  `@vitest/coverage-v8` 5.1.2, `@types/node` 26.6.12, globals 17.15.1,
+  postcss-selector-parser 7.2.1, domutils 4.1.2, and the lint group (ESLint
+  10.17.0, `@typescript-eslint/eslint-plugin` and parser 8.77.0,
+  eslint-config-prettier 10.2.0 and Prettier 3.10.3).
 - Build and CI dependencies: the Backend uv export image 0.14.0, the CodeQL
   action v4.39.7 in Backend, and the cookbook's GitHub Actions group.
 
