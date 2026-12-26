@@ -72,6 +72,6 @@ Browsing and generating are different starting points. Use a published recipe wh
 
 Generating, saving, and browsing are free. An hourly fair-use limit applies to generation; if you reach it, follow the message shown and try again later.
 
-Nutrition figures aren’t calculated by the app. The [About page](/about) explains more about the recipes and the project.
+The [About page](/about) explains more about the recipes and the project.
 
 Ready? Start with something you actually want to eat. You don’t need a perfect prompt to try VeganGenius Chef—just a craving, a few ingredients, or a question about cooking.

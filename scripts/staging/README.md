@@ -28,6 +28,19 @@ check is ON, and Express authenticates with a Google-signed ID token
 (`server/flask-auth.ts`). Direct requests to the Flask URL get a 403 from
 Cloud Run's edge.
 
+### Recipe nutrition (KAN-424)
+
+The Flask service gets `RECIPE_NUTRITION_ENABLED=true` on staging and
+`false` in production. The staging workflow updates the existing environment;
+`cloudbuild.staging.yaml` and `deploy-staging.sh` replace it, so all three
+paths set the switch explicitly. It does not belong on Express or the
+migration job. To opt in locally, set the switch in `Backend/.env` and restart
+Flask.
+
+This requires a Backend image that honors the switch. Earlier nutrition
+builds ignore it and still calculate and display nutrition. Verify the
+Backend pin before relying on the production setting.
+
 ## What staging is NOT
 
 - **Not automatically tracking `dev`.** Promotion is explicit:

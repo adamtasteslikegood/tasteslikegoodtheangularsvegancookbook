@@ -14,7 +14,7 @@ You can save recipes to your own cookbook, as a guest in your browser or across 
 
 ## About the recipes
 
-Every recipe is generated to be vegan: no meat, fish, dairy or eggs. They are AI-written, so read them the way you would read a recipe from a friend: check the labels on packaged ingredients for allergens, and trust your own judgement at the stove. Nutrition figures are not calculated.
+Every recipe is generated to be vegan: no meat, fish, dairy or eggs. They are AI-written, so read them the way you would read a recipe from a friend: check the labels on packaged ingredients for allergens, and trust your own judgement at the stove.
 
 ## Who makes it
 
