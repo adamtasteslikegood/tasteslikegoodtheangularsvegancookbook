@@ -49,7 +49,11 @@ Cloud Run's edge.
   remove the secret to disable generation entirely (endpoints return
   errors, no costs). Models come from `Backend/config.py`: `DEFAULT_MODEL`
   and `IMAGE_MODEL`, each overridable per environment via
-  `GEMINI_DEFAULT_MODEL` and `GEMINI_IMAGE_MODEL`.
+  `GEMINI_DEFAULT_MODEL` and `GEMINI_IMAGE_MODEL`. The staging deploy paths
+  and local generation script select `gemini-nano-banana-3` for hero images.
+  To override it locally, export `GEMINI_IMAGE_MODEL` before running the script.
+  The pinned Backend alone still defaults to 2.1 until the separate nutrition
+  rollout permits a Backend update.
 
 ## Quick start
 

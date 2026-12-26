@@ -25,7 +25,7 @@ Browser → Angular 22 SPA → Express reverse-proxy (:8080) → Flask API (:500
 ```
 
 - **Generate** vegan recipes via Google Gemini (`gemini-3.8-flash` in production)
-- **AI food photos** via Google Gemini (`gemini-nano-banana-2.1` in production)
+- **AI food photos** via Google Gemini (`gemini-nano-banana-3` in development and staging, `gemini-nano-banana-2.1` in production)
 - **Save & organize** recipes into named cookbooks
 - **Publish** recipes as SSR pages at `/r/<slug>` for SEO & sharing
 - **Auth** via Google OAuth or guest mode (localStorage)
@@ -51,7 +51,7 @@ cp .env.example .env         # Set GOOGLE_API_KEY, GOOGLE_CLIENT_ID, etc.
 cd ..
 
 # 4. Run (two terminals)
-cd Backend && uv run python app.py          # Flask on :5000
+cd Backend && GEMINI_IMAGE_MODEL="${GEMINI_IMAGE_MODEL:-gemini-nano-banana-3}" uv run python app.py
 npm run dev                                  # Angular :3000 + Express :8080; dev routes are proxied
 ```
 
