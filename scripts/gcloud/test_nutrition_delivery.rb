@@ -47,7 +47,8 @@ class NutritionDeliveryTest < Minitest::Test
   end
 
   def test_manual_staging_deploy_sets_only_flask
-    commands = shell_commands(File.read(File.join(ROOT, "scripts/staging/deploy-staging.sh")))
+    script = File.join(ROOT, "scripts/staging/deploy-staging.sh")
+    commands = shell_commands(File.read(script, encoding: "UTF-8"))
     assert_equal [[%w[run deploy ${FLASK_SERVICE}], "--set-env-vars", "true"]], settings(commands)
   end
 end
