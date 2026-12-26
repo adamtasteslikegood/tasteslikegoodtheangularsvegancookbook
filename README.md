@@ -51,7 +51,7 @@ cp .env.example .env         # Set GOOGLE_API_KEY, GOOGLE_CLIENT_ID, etc.
 cd ..
 
 # 4. Run (two terminals)
-cd Backend && uv run python app.py          # Flask on :5000
+cd Backend && GEMINI_IMAGE_MODEL="${GEMINI_IMAGE_MODEL:-gemini-nano-banana-3}" uv run python app.py
 npm run dev                                  # Angular :3000 + Express :8080; dev routes are proxied
 ```
 

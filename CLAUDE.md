@@ -113,7 +113,7 @@ cd Backend
 uv sync              # Install deps via uv (preferred over pip)
 cp .env.example .env
 ./init_database.sh   # Initialize DB + run migrations
-python app.py        # Flask dev server on :5000
+GEMINI_IMAGE_MODEL="${GEMINI_IMAGE_MODEL:-gemini-nano-banana-3}" python app.py  # Flask dev server on :5000
 pytest               # Run all tests
 pytest tests/test_normalization.py::TestNormalization::test_normalize_unit  # Single test
 ```
