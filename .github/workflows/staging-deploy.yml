@@ -220,7 +220,7 @@ jobs:
         run: |
           gcloud run services update flask-backend-staging \
             --image="$IMAGE_REGISTRY/flask-backend:${{ steps.tag.outputs.tag }}" \
-            --update-env-vars=BRAND_AUTHOR_USER_IDS=0 \
+            --update-env-vars=BRAND_AUTHOR_USER_IDS=0,RECIPE_NUTRITION_ENABLED=true \
             --update-secrets=FEEDBACK_MODERATOR_EMAILS=FEEDBACK_MODERATOR_EMAILS_STAGING:latest \
             --region="$REGION" \
             --project="$STAGING_PROJECT" \
