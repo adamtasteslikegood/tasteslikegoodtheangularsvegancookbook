@@ -286,7 +286,7 @@ The skill has specialized workflows that produce better results than ad-hoc answ
 Key routing rules:
 
 - Product ideas, "is this worth building", brainstorming → invoke office-hours
-- Prepare, push, or open an ordinary PR → follow [the PR lifecycle](docs/agents/PR_LIFECYCLE.md). Do not run `/gstack-ship`'s version step for ordinary PRs; version bumps and deployment belong to the release train.
+- Prepare, push, or open an ordinary PR → follow [the PR lifecycle](docs/agents/PR_LIFECYCLE.md) directly. This is an exception to the skill-invocation rule above: do not invoke `/gstack-ship` for ordinary PRs. Version bumps and deployment belong to the release train.
 - QA or testing a running app → test the requested surface like a user and report observed behavior before fixing anything
 - Code review, check my diff → invoke review; TASA PRs still require the project’s independent review process
 - Update docs after shipping → invoke document-release
