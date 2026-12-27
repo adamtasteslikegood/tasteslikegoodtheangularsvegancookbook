@@ -259,11 +259,11 @@ An `@path` entry is loaded into every session, so only the release runbook is im
 
 ## gstack
 
-Use the `/browse` skill from gstack for **all web browsing**. Never use `mcp__claude-in-chrome__*` tools directly.
+In Claude Code, use gstack’s `/browse` skill for web browsing rather than calling `mcp__claude-in-chrome__*` tools directly. Capy and other harnesses follow [AGENTS.md](./AGENTS.md#skill-loading-by-harness).
 
-**Team setup:** gstack is not vendored into this repo (the `skills` and `.gstack/` `.gitignore` entries keep agent skills out of git). To get the skills below, run `./scripts/install-gstack.sh --pack full` once — it clones gstack into `~/.claude/skills/gstack` and registers the skills. Since gstack v1.106.4.0 a bare setup links only the Core-10 skills; `--pack full` links every skill in the table. Re-running it updates an existing install. Requires [bun](https://bun.sh) and `git`.
+**Local Claude Code setup:** gstack is not vendored into this repo (the `skills` and `.gstack/` `.gitignore` entries keep agent skills out of git). To get the skills below, run `./scripts/install-gstack.sh --pack full` once — it clones gstack into `~/.claude/skills/gstack` and registers the skills. Since gstack v1.106.4.0 a bare setup links only the Core-10 skills; `--pack full` links every skill in the table. Re-running it updates an existing install. Requires [bun](https://bun.sh) and `git`.
 
-Available gstack skills:
+Common gstack skills (see the installed gstack router for the full list):
 
 | Skill                  | Skill                    | Skill                | Skill                 |
 | ---------------------- | ------------------------ | -------------------- | --------------------- |
@@ -286,9 +286,9 @@ The skill has specialized workflows that produce better results than ad-hoc answ
 Key routing rules:
 
 - Product ideas, "is this worth building", brainstorming → invoke office-hours
-- Ship, deploy, push, create PR → invoke gstack-ship
+- Prepare, push, or open a PR → invoke gstack-ship; deployments follow the release runbook
 - QA, test the site, find bugs → invoke qa
-- Code review, check my diff → invoke review
+- Code review, check my diff → invoke review; TASA PRs still require the project’s independent review process
 - Update docs after shipping → invoke document-release
 - Weekly retro → invoke retro
 - Design system, brand → invoke design-consultation

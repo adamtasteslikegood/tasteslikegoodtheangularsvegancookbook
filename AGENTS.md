@@ -36,12 +36,12 @@ by [`scripts/install-gstack.sh`](./scripts/install-gstack.sh):
 
 ```bash
 # Clone/update garrytan/gstack into ~/.claude/skills/gstack and register skills:
-./scripts/install-gstack.sh --host agy     # Antigravity CLI (agy)
-./scripts/install-gstack.sh --host auto    # every detected agent (Claude, agy, OpenCode, Codex, …)
+./scripts/install-gstack.sh --host agy --pack full   # Antigravity CLI (agy)
+./scripts/install-gstack.sh --host auto --pack full  # every detected agent
 
 # Or directly from a standalone clone:
 git clone --single-branch --depth 1 https://github.com/garrytan/gstack.git ~/.claude/skills/gstack
-cd ~/.claude/skills/gstack && ./setup --host agy
+cd ~/.claude/skills/gstack && ./setup --host agy --pack full
 ./setup --status
 ```
 
@@ -52,7 +52,7 @@ for `document-release`, `retro`, `design-consultation`, `design-review`,
 
 ## Skill loading by harness
 
-- **Antigravity (`agy`):** `./scripts/install-gstack.sh --host agy` runs
+- **Antigravity (`agy`):** `./scripts/install-gstack.sh --host agy --pack full` runs
   `./setup --host agy` (which generates `~/.claude/skills/gstack/.agy/skills/gstack-*/SKILL.md`
   and symlinks `~/.gemini/antigravity-cli/skills/gstack-*`) and bridges
   Antigravity's migrated global config root (`~/.gemini/config/skills` and
@@ -81,45 +81,25 @@ for `document-release`, `retro`, `design-consultation`, `design-review`,
 - **OpenCode:** Loads skills from `.opencode/skills/` and
   `~/.config/opencode/skills/`. Check `available_skills` in your system prompt
   and load the closest match with the `skill` tool.
-- **Capy (cloud threads):** the project Setup installs gstack on every machine
-  with upstream's Capy installer (checkout at `~/.local/share/gstack`), so do
-  not clone it again. Capy lists skills only from a repository's
-  `.agents/skills/` or `.claude/skills/`, Capy Drive, and plugins, so the gstack
-  skills are not in its skill list. Before a gstack workflow, read upstream's
-  Capy entrypoint in the checkout,
-  `~/.local/share/gstack/capy/skill/gstack/SKILL.md`, and follow it. It names
-  what to load for each workflow: `ship/DRIVER.md` for `/gstack-ship` and
-  `autoplan/DRIVER.md` for `/autoplan`, both in the checkout, and for the others
-  `~/.claude/skills/<name>/SKILL.md` (Claude models) or
-  `${CODEX_HOME:-$HOME/.codex}/skills/gstack-<name>/SKILL.md` (GPT models;
-  `gstack-ship` keeps its single prefix there,
-  `${CODEX_HOME:-$HOME/.codex}/skills/gstack-ship/`). Refresh and certify the
-  checkout first, from the repository directory, with
-  `GSTACK_CAPY_ROOT="$HOME/.local/share/gstack" bash "$HOME/.local/share/gstack/capy/skill/gstack/scripts/install.sh" --for <skill>`.
-  The bootstrapper prints `GSTACK_LAUNCH_FILE`; because each Capy Bash call
-  starts a fresh shell, source that file in every call that runs a gstack
-  command (`docs/capy-install.md` in the checkout).
+- **Capy (cloud threads):** load the `gstack` skill listed in this project's
+  Drive. Project Setup installs the checkout at `~/.local/share/gstack`; do
+  not clone a second copy. Use the Drive skill's bootstrapper from the repo
+  directory for the install check or worker-local refresh, and source the
+  printed `GSTACK_LAUNCH_FILE` in each shell that runs gstack commands. For
+  workflow paths and model routing, use the installed checkout's
+  `capy/skill/gstack/SKILL.md` after the check: the Drive bridge may describe
+  an older release. In current gstack, Capy uses `ship/SKILL.md` for
+  `/gstack-ship` and `autoplan/DRIVER.md` for `/autoplan`. The Codex profile
+  lives under `${CODEX_HOME:-$HOME/.codex}/skills/` (`gstack-ship` keeps one
+  prefix); it is not the same thing as the thread's model or a Codex CLI
+  installation. Use the project's `tasa-pr-review` skill for independent
+  PR review and follow repository and crew rules for merging.
 
 ## Skill routing
 
-When the user's request matches an available skill, load it as your FIRST action
-(`view_file` on its `SKILL.md` in Antigravity, `read_file` in Gemini CLI, the
-`skill` tool in OpenCode, or a file read of its `SKILL.md` in Capy; for a gstack
-skill, Capy reads the entrypoint named above first and then the file it points
-to). Do NOT answer directly, do NOT use other tools first. The skill has
-specialized workflows that produce better results than an ad-hoc answer.
-
-- Product ideas, "is this worth building", brainstorming → `office-hours` (`/gstack-office-hours`)
-- Ship, deploy, push, create PR → `gstack-ship` (`/gstack-ship`)
-- QA, test the site, find bugs → `qa` (`/gstack-qa`)
-- Code review, check my diff → `review` (`/gstack-review`)
-- Update docs after shipping → `document-release` (`/gstack-document-release`)
-- Weekly retro → `retro` (`/gstack-retro`)
-- Design system, brand → `design-consultation` (`/gstack-design-consultation`)
-- Visual audit, design polish → `design-review` (`/gstack-design-review`)
-- Architecture review → `plan-eng-review` (`/gstack-plan-eng-review`)
-- Save progress / resume → `context-save` / `context-restore`
-- Code quality, health check → `health` (`/gstack-health`)
+Use the [routing in CLAUDE.md](./CLAUDE.md#skill-routing) with your harness's
+installed skill names (for example, `gstack-review` on Antigravity). In Capy,
+read non-gstack skills directly; use the project Drive bridge above for gstack.
 
 ## Editing this file
 
