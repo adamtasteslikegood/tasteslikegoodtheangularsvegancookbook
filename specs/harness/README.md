@@ -12,12 +12,12 @@ Drives the 8 refactoring backlog tickets (`KAN-460` through `KAN-467`, covering 
 
 ### Group Breakdown & Stopping Points
 
-| Group | Tasks | Jira | Scope | Stopping Point Gate |
-| --- | --- | --- | --- | --- |
-| **`G1`** | `T1`, `T2` | `KAN-460`, `KAN-461` | **Backend Core Repository & Public SSR Blueprint:** decompose `db_recipe_repository.py` (`1,737` -> `<= 800` lines) and `public_bp.py` (`1,722` -> `<= 700` lines) | **`C1` (`G1-CHECKIN`)** — pauses after `T1`+`T2`; requires `checkin G1 --approve` before `G2` (`T3`, `T4`) can start |
-| **`G2`** | `T3`, `T4` | `KAN-462`, `KAN-463` | **Backend Worker, Generation & Auth Blueprints:** decompose `worker_api_bp.py`, `generation_api_bp.py`, `auth_api_bp.py`, and `valkey_auth.py` | **`C2` (`G2-CHECKIN`)** — pauses after all Backend refactors (`G1`+`G2`); requires `checkin G2 --approve` before crossing into Cookbook `G3` |
-| **`G3`** | `T5`, `T6` | `KAN-464`, `KAN-465` | **Cookbook Frontend Services, View Base & Templates:** decompose `persistence.service.ts`, `auth.service.ts`, `recipe-view.base.ts`, and `generator`/`kitchen`/`recipe-detail` templates | **`C3` (`G3-CHECKIN`)** — pauses after SPA refactors (`T5`+`T6`); requires `checkin G3 --approve` before `G4` (`T7`, `T8`) can start |
-| **`G4`** | `T7`, `T8` | `KAN-466`, `KAN-467` | **Express SSR Server, RUM Consent & Tooling Scripts:** modularize `server/index.ts`, `public/rum/consent.js`, `gsc_tools.py`, `git-workflow.sh`, and `atlassian_pm_link.py` | **`C4` (`G4-CHECKIN`)** — final stopping point & `--close` gate across all 8 tickets |
+| Group    | Tasks      | Jira                 | Scope                                                                                                                                                                                    | Stopping Point Gate                                                                                                                          |
+| -------- | ---------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`G1`** | `T1`, `T2` | `KAN-460`, `KAN-461` | **Backend Core Repository & Public SSR Blueprint:** decompose `db_recipe_repository.py` (`1,737` -> `<= 800` lines) and `public_bp.py` (`1,722` -> `<= 700` lines)                       | **`C1` (`G1-CHECKIN`)** — pauses after `T1`+`T2`; requires `checkin G1 --approve` before `G2` (`T3`, `T4`) can start                         |
+| **`G2`** | `T3`, `T4` | `KAN-462`, `KAN-463` | **Backend Worker, Generation & Auth Blueprints:** decompose `worker_api_bp.py`, `generation_api_bp.py`, `auth_api_bp.py`, and `valkey_auth.py`                                           | **`C2` (`G2-CHECKIN`)** — pauses after all Backend refactors (`G1`+`G2`); requires `checkin G2 --approve` before crossing into Cookbook `G3` |
+| **`G3`** | `T5`, `T6` | `KAN-464`, `KAN-465` | **Cookbook Frontend Services, View Base & Templates:** decompose `persistence.service.ts`, `auth.service.ts`, `recipe-view.base.ts`, and `generator`/`kitchen`/`recipe-detail` templates | **`C3` (`G3-CHECKIN`)** — pauses after SPA refactors (`T5`+`T6`); requires `checkin G3 --approve` before `G4` (`T7`, `T8`) can start         |
+| **`G4`** | `T7`, `T8` | `KAN-466`, `KAN-467` | **Express SSR Server, RUM Consent & Tooling Scripts:** modularize `server/index.ts`, `public/rum/consent.js`, `gsc_tools.py`, `git-workflow.sh`, and `atlassian_pm_link.py`              | **`C4` (`G4-CHECKIN`)** — final stopping point & `--close` gate across all 8 tickets                                                         |
 
 ### Driving the Refactoring Loop with `/harness-qa-loop`
 
@@ -47,21 +47,36 @@ python3 "$HC" close  --state "$STATE_DIR/C1.state.json"
 # 4. Group 2 (T3, T4) is now unlocked — repeat for G2 -> C2 -> G3 -> C3 -> G4 -> C4.
 ```
 
-## Sprint 12 (next — cutover when Sprint 11 closes on 2026-10-23)
+## Sprint 12 (current — re-planned on 2026-12-06)
 
 The executable half of [`specs/SPRINT_12_PLAN.md`](../SPRINT_12_PLAN.md): one task per
-SI (`T1` to `T16` are `S1` to `S16`), plus `T0` (Day-1 charter cutover & board honesty),
-`T17` (Week-1 process lane: `KAN-188`, `KAN-429`/`KAN-402`, `KAN-390`), and `T18`
-(close-out). Chartered in an isolated worktree while Sprint 11 (`id 121`) wraps up so
-zero live Jira mutations occur before Sprint 11 closes.
+SI (`T1` to `T16` are `S1` to `S16`; `T19` to `T23` are the mid-sprint additions `S17` to
+`S21`), plus `T0` (Day-1 charter cutover & board honesty), `T17` (process lane: `KAN-188`,
+`KAN-429`/`KAN-402`, `KAN-390`), and `T18` (close-out). The Day-1 cutover ran on
+2026-10-21; never run `--bootstrap-charter` or `--day1-cutover` again.
 
-| File                                                                                         | Role                                                                                                                                                                 |
-| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`SPRINT_12_HARNESS_PLAN.json`](./SPRINT_12_HARNESS_PLAN.json)                               | The plan: 19 tasks (`T0`..`T18`), each with its lane, checks, and skill                                                                                              |
-| [`../../scripts/harness/sprint12_hard_gate.py`](../../scripts/harness/sprint12_hard_gate.py) | **The gate.** `--day1-cutover` / `--bootstrap-charter` is the Day-1 cutover; `--charter` is the Day-1 gate; `--close` is the strict close gate                       |
-| [`../../scripts/harness/sprint12_driver.py`](../../scripts/harness/sprint12_driver.py)       | **The PM driver.** The Sprint 10/11 driver, run on this plan and `.agent-harness/sprint12/`, plus `--day1-cutover`, `--check-spillover`, and `--verify-process-lane` |
+**Re-plan of 2026-12-06 (Adam).** The sprint passed its 2026-11-06 end date and was
+re-planned: feedback to production first, then the rich-results engine. `S3` and `S15`
+were dropped; `S4`, `S8`, `S11`, `S12` and `S16` rolled. `S5`, `S13` and `S14` stay
+in Sprint 12 with independent acceptance checks. The full table is in the charter's
+[Section 9](../SPRINT_12_PLAN.md#re-plan-of-2026-12-06-adam). The plan marks only
+the dropped and rolled tasks `carried_to`, and `sprint12_rcp_map.json` lists their SIs in `dropped_sis`, which
+makes the gate fail while any of their rows is still in Sprint 12.
 
-### Day-1 Cutover & `harness-qa-loop` Kickoff (once Sprint 11 `id 121` is `closed`)
+| File                                                                                         | Role                                                                                                                                                                                                                                                                              |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`SPRINT_12_HARNESS_PLAN.json`](./SPRINT_12_HARNESS_PLAN.json)                               | The plan: 24 tasks (`T0`..`T23`), each with its lane, checks, and skill; those the 2026-12-06 re-plan dropped or rolled are `carried_to`                                                                                                                                          |
+| [`../../scripts/harness/sprint12_hard_gate.py`](../../scripts/harness/sprint12_hard_gate.py) | **The gate.** `--day1-cutover` / `--bootstrap-charter` is the Day-1 cutover; `--charter` is the Day-1 gate; `--close` is the strict close gate                                                                                                                                    |
+| [`../../scripts/harness/sprint12_driver.py`](../../scripts/harness/sprint12_driver.py)       | **The PM driver.** The Sprint 10/11 driver, run on this plan and `.agent-harness/sprint12/`, plus `--day1-cutover`, `--check-spillover`, and `--verify-process-lane`                                                                                                              |
+| [`../../scripts/harness/sprint12_artifact.py`](../../scripts/harness/sprint12_artifact.py)   | **The build check.** `build-pr --repo backend\|cookbook --key KAN-n` passes only for a merged build-type PR into `dev` that names the key in its title; `--released` also needs every such PR in the newest release tag; `release-config` reads a setting from a file at that tag |
+
+### Day-1 Cutover & `harness-qa-loop` Kickoff (ran on 2026-10-21; kept as the record)
+
+Do not replay the cutover or bootstrap below. After the re-plan PR is approved
+and merged, start `T0`, then `T19` and `T23`, then `T2`. For each already-landed
+task, record the existing execution with its Jira/PR evidence and run controller
+verification. Record required manual evidence only after reading it. The plan's
+`replan.done` list is historical; never seed verified state from it.
 
 ```bash
 HC="${HARNESS_CONTROLLER:-$HOME/.claude/plugins/cache/claude-code-skills/agent-harness/1.0.0/skills/agent-harness/scripts/loop_controller.py}"
@@ -81,7 +96,7 @@ python3 scripts/harness/sprint12_driver.py --day1-cutover --dry-run
 #    and runs --charter + check_sprint_lane.sh)
 python3 scripts/harness/sprint12_driver.py --day1-cutover --apply-spillover-swaps
 
-# 4. Drive T0 -> T1..T17 -> T18 via sprint12_driver.py (WIP <= 3, 12 iters / 3 attempts per SI)
+# 4. Drive T0 -> the tasks still in the sprint -> T18 via sprint12_driver.py (WIP <= 3, 12 iters / 3 attempts per SI)
 python3 scripts/harness/sprint12_driver.py status
 python3 scripts/harness/sprint12_driver.py start T0
 S="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.agent-harness/sprint12/T0.state.json"
@@ -93,12 +108,16 @@ python3 $HC close  --state $S
 
 What is specific to Sprint 12:
 
+- **What a check proves (re-plan of 2026-12-06).** A board check is `--require-done`: `In Progress` no longer passes, because a new branch alone moves a row there. A build is proven by `sprint12_artifact.py`, never by `gh pr list --search`: that search is fuzzy and passed for 13 tasks with no build work. A test check names tests that only the task's work adds. `T23` no longer runs `refactor_hard_gate.py`; the code has evolved since the promotion.
+- **Backend checks read the pinned commit.** `cd Backend && uv run pytest ...` and the `Backend/` greps run in the cookbook's submodule, so a Backend merge verifies only after the cookbook pin PR. `--released` reads the Backend commit that the newest cookbook release tag pins.
+- **`T0` is verified before Sprint 12 is closed in Jira.** `--charter` requires the sprint to be `active`.
+
 - **`T1` (`S1` `KAN-356` Recipe Feedback Phase 1) waits on `T2` (`S2` `KAN-411` `md4a-fastapi` PyPI + R16 plain-mode escape).** `depends_on: ["T0", "T2"]` ensures the released `md4a-fastapi` package with R16's 7-vector plain-mode escape (`[data-md="plain"]` newline normalization + padded inline code spans per `ENG-DEC-5`) is on PyPI before Backend pins it for `/r/<slug>` Markdown note rendering (`ENG-DEC-3`).
 - **`T16` (`S16` `KAN-425` `psycopg` 3 + SQLAlchemy 2.1) waits on `T12` (`S12` `KAN-337` staging deploy jobs).** Per Sprint 10 Retro `R-7` (`KAN-324` lesson), driver/ORM upgrades must soak on staging with automated deploy jobs green before a production release PR is opened.
 - **Alias resolution and strict Done gates (`ENG-DEC-1`, `ENG-DEC-3`).** `sprint12_hard_gate.py --issues` resolves `KAN-S12-CHARTER`, `RCP-S12-CHARTER`, and `RCP-S12-S<N>` against `specs/harness/sprint12_rcp_map.json`, and `--require-done` / `--close` enforce exact `Done` status so `In Progress` cannot pass `T17` or `T18`.
 - **Superseded rows (`KAN-346`, `RCP-147`) and later-sprint rows (`KAN-351`, `RCP-149`, `RCP-174`, `KAN-299`, `RCP-110`) are in `NOT_IN_SPRINT`.** Both `--charter` and the close gate fail if any of them sits in Sprint 12 (`id 122`) or renders on Board 168.
 
-## Sprint 11 (current)
+## Sprint 11 (closed 2026-10-21)
 
 The executable half of [`specs/SPRINT_11_PLAN.md`](../SPRINT_11_PLAN.md): one task per
 SI (T1 to T27 are S1 to S27), plus T0 (board honesty and the charter row) and T28

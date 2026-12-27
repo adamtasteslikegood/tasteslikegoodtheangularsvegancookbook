@@ -28,6 +28,19 @@ check is ON, and Express authenticates with a Google-signed ID token
 (`server/flask-auth.ts`). Direct requests to the Flask URL get a 403 from
 Cloud Run's edge.
 
+### Recipe nutrition (KAN-424)
+
+The Flask service gets `RECIPE_NUTRITION_ENABLED=true` on staging and
+`false` in production. The staging workflow updates the existing environment;
+`cloudbuild.staging.yaml` and `deploy-staging.sh` replace it, so all three
+paths set the switch explicitly. It does not belong on Express or the
+migration job. To opt in locally, set the switch in `Backend/.env` and restart
+Flask.
+
+This requires a Backend image that honors the switch. Earlier nutrition
+builds ignore it and still calculate and display nutrition. Verify the
+Backend pin before relying on the production setting.
+
 ## What staging is NOT
 
 - **Not automatically tracking `dev`.** Promotion is explicit:
@@ -49,7 +62,11 @@ Cloud Run's edge.
   remove the secret to disable generation entirely (endpoints return
   errors, no costs). Models come from `Backend/config.py`: `DEFAULT_MODEL`
   and `IMAGE_MODEL`, each overridable per environment via
-  `GEMINI_DEFAULT_MODEL` and `GEMINI_IMAGE_MODEL`.
+  `GEMINI_DEFAULT_MODEL` and `GEMINI_IMAGE_MODEL`. The staging deploy paths
+  and local generation script select `gemini-nano-banana-3` for hero images.
+  To override it locally, export `GEMINI_IMAGE_MODEL` before running the script.
+  The pinned Backend alone still defaults to 2.1 until the separate nutrition
+  rollout permits a Backend update.
 
 ## Quick start
 

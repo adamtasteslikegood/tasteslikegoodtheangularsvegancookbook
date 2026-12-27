@@ -113,7 +113,7 @@ cd Backend
 uv sync              # Install deps via uv (preferred over pip)
 cp .env.example .env
 ./init_database.sh   # Initialize DB + run migrations
-python app.py        # Flask dev server on :5000
+GEMINI_IMAGE_MODEL="${GEMINI_IMAGE_MODEL:-gemini-nano-banana-3}" python app.py  # Flask dev server on :5000
 pytest               # Run all tests
 pytest tests/test_normalization.py::TestNormalization::test_normalize_unit  # Single test
 ```
@@ -235,7 +235,7 @@ npm run pm:daemon:status     # check if daemon is alive
 ## Non-obvious patterns
 
 - **Rate limiter** uses Valkey for distributed state. GH #163/#162 are FIXED (2026-04-15).
-- **AI model names** — API entries carry `models/` prefix; `Backend/config.py` uses bare IDs. Both forms in active use. The model choice itself is **settled**: `gemini-3.8-flash` (text; moved from `gemini-3.7-flash` on 2026-09-28, KAN-282) and `gemini-nano-banana-2.1` (images, Nano Banana 2.1; moved from `gemini-3-pro-image` on 2026-10-28, KAN-487: Nano Banana 2 won a side-by-side test on staging, and 2.1 is its stable successor) — both GA, both verified on the live API surface, and pinned in `cloudbuild.yaml`. Since v0.5.0 the pinned Backend (`d43b58f`, via Backend #323) defaults `Backend/config.py` to the same pair, so the pins are belt-and-braces rather than load-bearing: an unset env var no longer yields an older model. Keep the pins and the defaults moving together. There is no GA Gemini 3.x _Pro_ text model, so `gemini-3.1-pro-preview` is not an alternative: it is a preview model, and preview-model retirement is what took production down when Imagen 4.0 was withdrawn. Do not propose reverting either.
+- **AI model names** — API entries carry `models/` prefix; `Backend/config.py` uses bare IDs. Both forms in active use. The model choice itself is **settled**: `gemini-3.8-flash` (text; moved from `gemini-3.7-flash` on 2026-09-28, KAN-282) and `gemini-nano-banana-2.1` (images, Nano Banana 2.1; moved from `gemini-3-pro-image` on 2026-10-28, KAN-487: Nano Banana 2 won a side-by-side test on staging, and 2.1 is its stable successor) — both GA, both verified on the live API surface, and pinned in `cloudbuild.yaml`. Since v0.5.0 the pinned Backend (`d43b58f`, via Backend #323) defaults `Backend/config.py` to the same pair, so the pins are belt-and-braces rather than load-bearing: an unset env var no longer yields an older model. KAN-581 stages `gemini-nano-banana-3` for dev and staging only. Keep production pins and the production fallback on 2.1 until promotion. There is no GA Gemini 3.x _Pro_ text model, so `gemini-3.1-pro-preview` is not an alternative: it is a preview model, and preview-model retirement is what took production down when Imagen 4.0 was withdrawn. Do not propose reverting either.
 - **Backend submodule** — remote: `adamtasteslikegood/tasteslikegood.com`, tracked branch `dev`. Always check for open Backend PRs and unsynced commits before backend work or releases.
 - **gbrain and Backend** — Backend indexed as separate source `gstack-code-backend`; queries need `--source gstack-code-backend` or they silently miss. Never run `/sync-gbrain` from inside `Backend/`.
 - **TypeScript pinned exactly** (`6.0.3`) — Angular 22 needs TS >=6.0 <6.1. Bump TS + all `@angular/*` + `@angular-eslint/*` together.

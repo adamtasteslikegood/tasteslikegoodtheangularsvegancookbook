@@ -26,8 +26,8 @@
 #
 # The script:
 #   1. Curls ${HEALTHCHECK_BASE_URL}/api/health (unauthenticated — Express allows it)
-#   2. Parses rateLimitStore from the JSON with python3 (ships in the
-#      cloud-sdk builder image)
+#   2. Parses rateLimitStore from the JSON with python3 (provided by the
+#      pinned health-check builder in cloudbuild.yaml)
 #   3. Exits 0 if rateLimitStore == "valkey", nonzero otherwise
 #
 # Exit codes:

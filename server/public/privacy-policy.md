@@ -126,7 +126,7 @@ Your data is processed on Google Cloud Platform (Cloud Run, Cloud SQL) infrastru
 
 If you allow analytics (section 3.4), the measurements are relayed through our own servers to Datadog, Inc. (United States, US5 region), which acts as a data processor on our behalf under its data processing terms.
 
-Feedback you post is public (section 3.7). When a comment needs review we send a notice to the site owner by email through Google Workspace; the notice does not go to anyone else.
+Feedback you post is public (section 3.7). Comments that need review go only to the site's moderator queue. We do not send notification emails when comments need review.
 
 ### 7.3 No Sale of Personal Data
 

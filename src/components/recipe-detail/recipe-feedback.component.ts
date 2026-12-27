@@ -1,5 +1,6 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   computed,
   effect,
@@ -28,7 +29,8 @@ import {
 import { DialogFocusDirective } from '../shared/dialog-focus.directive';
 
 /** What the control shows (design "Pass 2" table, R11). */
-export type FeedbackView = 'hidden' | 'guest' | 'loading' | 'load-error' | 'form' | 'entry';
+export type FeedbackView =
+  'hidden' | 'guest' | 'sign-in-required' | 'loading' | 'load-error' | 'form' | 'entry';
 
 /**
  * Which view a loaded state gets. A copy whose source is no longer public and
@@ -126,20 +128,28 @@ const STAR_CHOICES = [1, 2, 3, 4, 5] as const;
         <!-- The panel spans the article like the sections above it; the form
              and text inside keep a readable width. -->
         <div class="max-w-2xl">
-          @switch (view()) {
-            @case ('guest') {
+          @if (view() === 'guest' || view() === 'sign-in-required') {
+            @if (view() === 'sign-in-required') {
+              <p class="text-stone-600 text-base" role="status">
+                Your session expired. Sign in with Google to see your feedback.
+              </p>
+            } @else {
               <p class="text-stone-600 text-base">Feedback is public and needs a Google account.</p>
-              <button
-                type="button"
-                (click)="signIn()"
-                class="mt-4 min-h-[44px] px-5 py-2.5 rounded-lg font-semibold bg-green-700 text-white hover:bg-green-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700 transition-colors"
-              >
-                Sign in to leave feedback
-              </button>
-              @if (error(); as message) {
-                <p role="alert" class="mt-3 text-base text-red-700 font-medium">{{ message }}</p>
-              }
             }
+            <button
+              type="button"
+              (click)="signIn()"
+              class="mt-4 min-h-[44px] px-5 py-2.5 rounded-lg font-semibold bg-green-700 text-white hover:bg-green-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700 transition-colors"
+            >
+              {{
+                view() === 'sign-in-required' ? 'Sign in with Google' : 'Sign in to leave feedback'
+              }}
+            </button>
+            @if (error(); as message) {
+              <p role="alert" class="mt-3 text-base text-red-700 font-medium">{{ message }}</p>
+            }
+          }
+          @switch (view()) {
             @case ('loading') {
               <p class="text-stone-500 text-base" role="status">Loading your feedback…</p>
             }
@@ -160,10 +170,10 @@ const STAR_CHOICES = [1, 2, 3, 4, 5] as const;
                     <legend class="text-base font-semibold text-stone-800 mb-2">
                       How did it turn out?
                     </legend>
-                    <div class="flex flex-nowrap gap-2">
+                    <div class="grid grid-cols-5 gap-1 sm:max-w-lg sm:gap-2">
                       @for (n of starChoices; track n) {
                         <label
-                          class="flex items-center justify-center gap-2 min-h-[44px] min-w-[44px] px-2 sm:px-3 rounded-lg border border-stone-300 text-stone-700 cursor-pointer has-[:checked]:border-green-700 has-[:checked]:bg-green-50 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-green-700"
+                          class="flex items-center justify-center gap-1 sm:gap-2 min-h-[44px] min-w-0 rounded-lg border border-stone-300 text-stone-700 cursor-pointer has-[:checked]:border-green-700 has-[:checked]:bg-green-50 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-green-700"
                         >
                           <input
                             type="radio"
@@ -187,7 +197,7 @@ const STAR_CHOICES = [1, 2, 3, 4, 5] as const;
                     <label
                       for="feedback-note"
                       class="block text-base font-semibold text-stone-800 mb-1"
-                      >What I changed (optional)</label
+                      >Comment (optional)</label
                     >
                     <textarea
                       id="feedback-note"
@@ -308,7 +318,7 @@ const STAR_CHOICES = [1, 2, 3, 4, 5] as const;
       </section>
     }
 
-    @if (confirmingDelete()) {
+    @if (showDeleteConfirmation()) {
       <div class="fixed inset-0 z-[60] flex items-center justify-center p-4">
         <button
           type="button"
@@ -371,6 +381,7 @@ export class RecipeFeedbackComponent {
   readonly loading = signal(false);
   /** The last load failed (network or server), so the panel offers a retry. */
   readonly loadFailed = signal(false);
+  readonly signInRequired = signal(false);
   readonly stars = signal<number | null>(null);
   readonly note = signal('');
   readonly sending = signal(false);
@@ -384,17 +395,35 @@ export class RecipeFeedbackComponent {
   private readonly errorLine = viewChild<ElementRef<HTMLElement>>('errorLine');
 
   readonly targetId = computed(() => feedbackTargetId(this.recipe()));
-  readonly signedIn = computed(() => isSignedIn(this.auth.currentUser()));
-  readonly isAuthor = computed(() => this.state()?.role === 'author');
+  private readonly recipeId = computed(() => this.recipe().id);
+  private readonly signedInAccount = computed(() => {
+    const user = this.auth.currentUser();
+    return isSignedIn(user) ? user?.id : null;
+  });
+  readonly signedIn = computed(() => this.signedInAccount() != null);
+  private readonly viewKey = computed(() =>
+    JSON.stringify([
+      this.recipeId(),
+      this.targetId(),
+      this.signedInAccount(),
+      this.auth.sessionGeneration(),
+    ])
+  );
+  private readonly shownFor = signal<string | null>(null);
+  private readonly currentView = computed(() => this.shownFor() === this.viewKey());
+  readonly isAuthor = computed(() => this.currentView() && this.state()?.role === 'author');
+  readonly showDeleteConfirmation = computed(() => this.currentView() && this.confirmingDelete());
 
   readonly view = computed<FeedbackView>(() => {
     const target = this.targetId();
     if (!target) return 'hidden';
+    if (!this.currentView()) return this.signedIn() ? 'loading' : 'hidden';
     if (!this.signedIn()) {
       // Only a saved copy offers sign-in; a guest has no published recipe of its own.
       return this.recipe().sourceRecipeId ? 'guest' : 'hidden';
     }
     if (this.loading()) return 'loading';
+    if (this.signInRequired()) return 'sign-in-required';
     if (this.loadFailed()) return 'load-error';
     return feedbackViewFor(this.state());
   });
@@ -425,21 +454,27 @@ export class RecipeFeedbackComponent {
   });
 
   private loadSeq = 0;
+  private viewEpoch = 0;
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => this.viewEpoch++);
     effect(() => {
+      this.viewKey();
       const target = this.targetId();
-      const signedIn = this.signedIn();
-      untracked(() => this.resetFor(target, signedIn));
+      const account = this.signedInAccount();
+      untracked(() => this.resetFor(target, account != null));
     });
   }
 
   /** Start over for a new target: drop any load still in flight for the old one. */
   resetFor(target: string | null, signedIn: boolean) {
-    this.loadSeq++;
+    this.viewEpoch++;
     this.loading.set(false);
+    this.sending.set(false);
+    this.deleting.set(false);
     this.state.set(null);
     this.loadFailed.set(false);
+    this.signInRequired.set(false);
     this.error.set(null);
     this.notice.set(null);
     // A reused component must not carry a draft or an open delete
@@ -447,6 +482,7 @@ export class RecipeFeedbackComponent {
     this.stars.set(null);
     this.note.set('');
     this.confirmingDelete.set(false);
+    this.shownFor.set(this.viewKey());
     if (target && signedIn) void this.load(target);
   }
 
@@ -461,17 +497,22 @@ export class RecipeFeedbackComponent {
 
   private async load(target: string) {
     const seq = ++this.loadSeq;
+    const isCurrentView = this.viewFence(target);
+    const isCurrent = () => seq === this.loadSeq && isCurrentView();
     this.loading.set(true);
     this.loadFailed.set(false);
+    this.signInRequired.set(false);
     const result = await this.feedback.load(target);
-    if (seq !== this.loadSeq) return;
+    if (!isCurrent()) return;
     this.loading.set(false);
     this.state.set(result.kind === 'ok' ? result.state : null);
     this.loadFailed.set(result.kind === 'error');
+    this.signInRequired.set(result.kind === 'signed-out');
     if (result.kind === 'ok' && this.route?.snapshot?.fragment === 'feedback') {
       // Arrived from "Add feedback" (R8): bring the form into view and to the
       // screen reader, after it has rendered.
       setTimeout(() => {
+        if (!isCurrent()) return;
         const el = this.heading()?.nativeElement;
         el?.scrollIntoView({ block: 'start' });
         el?.focus({ preventScroll: true });
@@ -481,12 +522,16 @@ export class RecipeFeedbackComponent {
 
   retryLoad() {
     const target = this.targetId();
-    if (target && this.signedIn()) void this.load(target);
+    if (target && this.signedIn() && this.currentView()) void this.load(target);
   }
 
   signIn() {
-    const slug = this.recipe().sourceSlug;
+    if (!this.currentView()) return;
+    const recipe = this.recipe();
+    const slug = recipe.sourceSlug;
+    const targetId = this.targetId();
     if (slug) storeFeedbackIntent(slug);
+    else if (targetId) storeFeedbackIntent({ recipeId: recipe.id, targetId });
     this.auth.login().catch(() => {
       takeFeedbackIntent();
       this.error.set('Could not start sign-in. Please try again.');
@@ -496,18 +541,17 @@ export class RecipeFeedbackComponent {
   async post() {
     const target = this.targetId();
     const stars = this.stars();
-    if (!target || this.sending()) return;
+    if (!target || !this.signedIn() || !this.currentView() || this.sending()) return;
     if (!stars) {
       this.showError('Choose how many stars, from 1 to 5.');
       return;
     }
+    const isCurrent = this.viewFence(target);
     this.sending.set(true);
     this.error.set(null);
     try {
       const result = await this.feedback.post(target, stars, this.note());
-      // The page moved to another recipe while this was in flight: the result
-      // belongs to the old one, and the new one has loaded its own state.
-      if (this.targetId() !== target) return;
+      if (!isCurrent()) return;
       const s = this.state();
       switch (result.kind) {
         case 'posted':
@@ -531,11 +575,14 @@ export class RecipeFeedbackComponent {
           this.showError('This recipe is no longer public, so feedback is closed.');
           if (s) this.state.set({ ...s, target_public: false });
           break;
+        case 'signed-out':
+          this.requireSignIn();
+          break;
         default:
           this.showError('Could not post. Your rating and note are still here. Try again.');
       }
     } finally {
-      this.sending.set(false);
+      if (isCurrent()) this.sending.set(false);
     }
   }
 
@@ -545,28 +592,53 @@ export class RecipeFeedbackComponent {
 
   async confirmDelete() {
     const target = this.targetId();
-    if (!target || this.deleting()) return;
+    if (!target || !this.signedIn() || !this.currentView() || this.deleting()) return;
+    const isCurrent = this.viewFence(target);
     this.deleting.set(true);
     try {
-      const ok = await this.feedback.remove(target);
-      // A confirmation open now belongs to the new recipe: leave it alone.
-      if (this.targetId() !== target) return;
+      const result = await this.feedback.remove(target);
+      if (!isCurrent()) return;
       this.confirmingDelete.set(false);
-      if (!ok) {
+      if (result.kind === 'signed-out') {
+        this.requireSignIn();
+        return;
+      }
+      if (result.kind === 'error') {
         this.showError('Could not delete your feedback. Try again.');
         return;
       }
       this.notice.set(null);
       await this.load(target);
-      setTimeout(() => this.heading()?.nativeElement.focus());
+      setTimeout(() => {
+        if (isCurrent()) this.heading()?.nativeElement.focus();
+      });
     } finally {
-      this.deleting.set(false);
+      if (isCurrent()) this.deleting.set(false);
     }
   }
 
   private showError(message: string) {
     this.error.set(message);
+    const isCurrent = this.viewFence(this.targetId());
     // Errors take focus (R12), once the alert has rendered.
-    setTimeout(() => this.errorLine()?.nativeElement.focus());
+    setTimeout(() => {
+      if (isCurrent()) this.errorLine()?.nativeElement.focus();
+    });
+  }
+
+  private viewFence(target: string | null): () => boolean {
+    const epoch = this.viewEpoch;
+    const view = this.viewKey();
+    return () => epoch === this.viewEpoch && view === this.viewKey() && target === this.targetId();
+  }
+
+  private requireSignIn() {
+    this.loadSeq++;
+    this.loading.set(false);
+    this.state.set(null);
+    this.error.set(null);
+    this.notice.set(null);
+    this.confirmingDelete.set(false);
+    this.signInRequired.set(true);
   }
 }

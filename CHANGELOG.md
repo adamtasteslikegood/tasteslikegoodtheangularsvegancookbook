@@ -6,6 +6,240 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.8.9] - unreleased
+
+Staging candidate, not released. Backend `dev` is pinned at
+`7b789d4679e4e9b5cca5e7865f67073f0fb4d7e8` (tree
+`9f924cb36dbbbd6db650c38ba3dce162a251009a`). Before the release this section
+gets the release date and the Backend `main` SHA that carries the released
+tree.
+
+### Added
+
+- Nutrition per serving on published recipe pages, with the same figures as
+  `nutrition` in the Recipe JSON-LD. It is computed from the ingredient list
+  against USDA FoodData Central (SR Legacy 2018-04, Foundation Foods 2026-10
+  and pinned Branded records), with one CalorieKing entry for aquafaba, and
+  rounded the way a US nutrition label rounds. A recipe shows no nutrition
+  unless every ingredient line resolves and it has a whole number of servings.
+  The page names each stand-in food and marks a vague amount or a drained can
+  that was counted differently from the listed amount. Items that are not
+  eaten, such as bay leaves and tea bags, count as zero without a note
+  (KAN-424).
+- A recipe also shows no nutrition when a note leaves the food or its weight
+  unclear, such as "not drained" on canned chickpeas or "not cooked" on white
+  rice. Lasagna noodles listed cooked by weight show none either, like other
+  dry pasta (KAN-424).
+- Nutrition is stored per recipe with its source and date. Publishing a recipe
+  computes it, and a public recipe page computes it when the stored result is
+  missing or out of date. `scripts/recipe_nutrition_report.py` lists the
+  recipes skipped and why (KAN-424).
+- Published recipes get a stored cuisine from a closed list, or `none` when
+  no single cuisine fits. The metadata engine queues the decision when a
+  recipe is published or its page is read. A cuisine tag decides without a
+  model call; otherwise it asks the model one short question, and asks again
+  later when the answer is not on the list. A decision stored on a metadata
+  version is not overwritten.
+  The Recipe JSON-LD reads `recipeCuisine` from the stored value and uses the
+  cuisine tags until a decision exists. This change does not rebuild existing
+  titles or descriptions. `scripts/recipe_cuisine_report.py` lists recipes
+  still undecided (KAN-423).
+
+### Changed
+
+- More tags count as a cuisine: regional names such as Lebanese, Tuscan and
+  Jamaican, and the "-inspired" and "style" forms of each cuisine tag. These
+  tags fill `recipeCuisine` and are left out of the JSON-LD `keywords`, even
+  before a stored decision exists (KAN-423).
+- Two additive database migrations: `a7c3e9d1b5f2` adds
+  `recipe_metadata.cuisine`, and `b4d8f2a6c1e3` adds the `recipe_nutrition`
+  table (KAN-423, KAN-424).
+- The high-protein hub text says recipe pages show nutrition per serving when
+  every ingredient could be counted (KAN-424).
+- Cookbook dependencies: Angular 22.3.4 with `@angular/build` and
+  `@angular/cli` 22.3.2, dd-trace 6.32.0, ioredis 6.2.0, express-rate-limit
+  8.7.6, google-auth-library 11.4.1, Secret Manager 8.1.1,
+  `@datadog/browser-rum-slim` 7.22.0, Vite 8.4.5, Vitest and
+  `@vitest/coverage-v8` 5.1.2, `@types/node` 26.6.12, globals 17.15.1,
+  postcss-selector-parser 7.2.1, domutils 4.1.2, and the lint group (ESLint
+  10.17.0, `@typescript-eslint/eslint-plugin` and parser 8.77.0,
+  eslint-config-prettier 10.2.0 and Prettier 3.10.3).
+- Build and CI dependencies: the Backend uv export image 0.14.0, the CodeQL
+  action v4.39.7 in Backend, and the cookbook's GitHub Actions group.
+
+### Fixed
+
+- The publish switch checks the recipe's state on the server when the recipe
+  opens, when the tab regains focus and before it acts. If another tab or
+  device changed the state, the switch shows the server's state, tells the
+  user, and drops the stale action instead of sending the opposite one. A
+  failed check keeps the last known state and offers Retry (KAN-334).
+- A manually written recipe that still carries an old `sourceSlug` gets the
+  explanation for manual recipes, not the one for saved copies (KAN-334).
+- The production build's final Valkey health step runs on a Python image
+  pinned by digest, which has both `curl` and `python3`. The v0.8.8 build
+  failed at that step after both services had deployed (KAN-575).
+- The GBrain maintenance cron waits for a cold-booting sprite before it sends
+  the run, instead of failing after 30 seconds.
+
+## [0.8.8] - 2026-12-14
+
+Backend `main` is pinned at `a44089518de2522508e3ce20f5dc58c627e4770f`.
+Its tree, `a7d4056025ca26f96507f756dbb6e344c44ee67b`, matches the Backend
+verified on `staging-v0.8.8-beta`.
+
+### Added
+
+- Recipe Feedback Phase 1: leave a star rating and an optional comment from a
+  saved copy of a public recipe. The public page shows eligible cooks' stars,
+  first names and months, even without comments. The author has a separate
+  block; the public average starts at three cooks (KAN-356).
+- Moderators can review held comments, look up feedback by recipe, and hide
+  the comment or the whole entry. Held or removed text is replaced by a
+  notice; hiding the whole entry removes its rating from the count and
+  average. The moderator list comes from Secret Manager; notification email
+  stays disabled (KAN-356).
+
+### Changed
+
+- Public recipe bylines and Recipe JSON-LD keep the Google-derived author
+  name instead of the classic brand override (KAN-434, deferred).
+- Cookbook dependencies: Angular 22.3.2, ioredis 6.1.1, Vite 8.4.2,
+  google-auth-library 11.4.0, Secret Manager 8.1.0, globals 17.15.0, css-what
+  8.1.0, and the lint group (`@typescript-eslint/eslint-plugin` 8.75.0 and
+  Prettier 3.10.2).
+- Backend build and CI dependencies: Black 26.12.0, the uv export image
+  0.13.14, and setup-uv v10.4.2.
+
+### Fixed
+
+- Malformed recipe JSON and invalid OAuth cancellation state return JSON 400
+  (KAN-426, KAN-356).
+- Signed-in feedback reads are private and not cached (KAN-356).
+- Deleting a saved copy keeps its feedback by default. If the cook opts to
+  delete both, the server does so in one transaction and rejects a stale
+  retry rather than deleting newer feedback (KAN-356).
+- When a session expires, feedback and Kitchen prompt for Google sign-in
+  instead of hiding the feedback panel or proceeding with a stale delete
+  (KAN-356). This also covers submitting or deleting feedback on the recipe
+  page, with sign-in returning to eligible saved copies even without a slug.
+- Feedback responses and moderator queues stay scoped to the current
+  session. The rating choices fit narrow phones, and moderator disclosure
+  and lookup controls are easier to use from the keyboard (KAN-356).
+- Both the HTML and Markdown privacy policies describe in-app moderation
+  and state that feedback notification email is off at launch (KAN-356).
+
+## [staging-v0.8.8-beta] - staging, 2026-12-14
+
+Deployed to staging as `staging-v0.8.8-beta`, with Backend `main` pinned at
+`a44089518de2522508e3ce20f5dc58c627e4770f`. The immutable staging tag retains
+its original `0.8.0` package metadata. No production deployment or email
+configuration change.
+
+- Scope moderation and feedback results to the current session, and offer
+  Google sign-in when a feedback write returns 401. Return to the saved
+  recipe's feedback after sign-in, including eligible copies without a slug.
+- Fit five star choices at 320 px and clarify the moderator disclosure,
+  lookup focus, and submit controls (KAN-356).
+
+## [0.8.7-beta] - staging, 2026-12-14
+
+Deployed to staging as `staging-v0.8.7-beta`, with Backend `dev` pinned to
+`54d1e92c3a39cade4c7b498fa157cf1d49fe2c36`. This does not deploy production.
+
+- Deleting a saved copy keeps its feedback by default. If the cook opts to
+  delete both, the server does both in one transaction and rejects a retry
+  that would remove newer feedback (KAN-356).
+- An expired session offers Google sign-in rather than hiding the feedback
+  panel or proceeding with a stale delete in Kitchen (KAN-356).
+- Both versions of the privacy policy describe in-app moderation and no
+  notification email at launch (KAN-356).
+
+## [0.8.6-beta] - staging, 2026-12-11
+
+Deployed to staging as `staging-v0.8.6-beta`, with Backend `dev` pinned to
+`73c8fad65d5df1ca45eeb93dc71ba036366019fb`.
+
+- Public recipes show each eligible cook's stars, first name and month, even
+  without a comment. Held or removed comments show a short notice instead of
+  their text. Hiding a whole review removes its rating and row. The 50 newest
+  cook ratings are shown; the average still starts at three cooks (KAN-356).
+- The feedback form now labels the optional text field “Comment (optional)”.
+- Cookbook dependency updates: Angular 22.3.2, ioredis 6.1.1, Vite 8.4.2,
+  google-auth-library 11.4.0, Secret Manager 8.1.0, globals 17.15.0, css-what
+  8.1.0, and the lint group (`@typescript-eslint/eslint-plugin` 8.75.0 and
+  Prettier 3.10.2).
+- Backend build and CI updates: Black 26.12.0, the uv export image 0.13.14,
+  and setup-uv v10.4.2.
+
+## [0.8.5-beta] - staging, 2026-12-11
+
+Deployed to staging as `staging-v0.8.5-beta`, with Backend `dev` pinned to
+`6b6fb36aa7eaddb5d65ecda46843dd031682636e`. Compared with `staging-v0.8.4-beta`,
+authenticated feedback reads now return `Cache-Control: private, no-store`
+on the owner and moderator endpoints (Backend #516, KAN-356). The cookbook UI
+and deployment configuration are unchanged.
+
+## [0.8.4-beta] - staging, 2026-12-11
+
+Deployed to staging as `staging-v0.8.4-beta`. This candidate pinned Backend
+`dev` at `f1e87da7217c3ff2f4c6c5b50690029b79e152df`. The v0.8.0 production
+release will pin the Backend `main` promotion commit.
+
+- Moderators can look up a recipe by slug and hide an approved note or an
+  active rating after reloading the page. The existing queues are unchanged.
+  Rejected note text is not displayed in lookup results (Backend #512, KAN-356).
+- Invalid OAuth cancellation state returns JSON 400 without clearing the
+  pending sign-in session (Backend #513, KAN-356).
+- Posting a feedback note reads the cook's current trust before deciding
+  whether to publish or hold the note (Backend #514, KAN-356).
+- The Backend pin includes the retirement of the Claude review, Gemini review,
+  and scheduled Gemini triage workflows (Backend #515, ADA-30).
+
+## [0.8.3-beta] - staging candidate, not deployed yet
+
+Prepared for staging as tag `staging-v0.8.3-beta`: the release candidate for v0.8.0. It is not
+on staging until it is deployed there, by a `staging-v0.8.3-beta` tag push or a
+`staging-deploy.yml` dispatch from `dev`, and that deploy is checked by content. The last beta,
+`staging-v0.8.2-beta`, ran a Backend 29 commits older. Backend pointer at `b0fbdca` (Backend
+`dev`), the head the v0.8.0 promotion will take.
+
+### Fixed
+
+- A hidden feedback entry can no longer be approved (KAN-356). Approving its held note also
+  marked the cook's account as trusted, so their later notes skipped review while the entry
+  stayed hidden. The moderator now shows the entry again first. Two moderation actions on the
+  same entry run one after the other (Backend `403b50c`).
+- Hiding an entry revokes the cook’s trust even if another moderation request just approved
+  it. The service re-reads and locks the cook’s account after locking the entry (Backend #508,
+  KAN-356).
+
+### Changed
+
+- The action under a recipe's feedback reads "Cooked this? Sign in to add your feedback" and
+  is the last row of the panel, in the filled button style. The heading reads "Cooked by 1
+  person" or "Cooked by N people", notes are in quotation marks, and a link to `#feedback`
+  lands with the heading clear of the top of the window (Backend #489, KAN-356).
+- Production reads the feedback moderator list from the `FEEDBACK_MODERATOR_EMAILS` secret
+  instead of an empty setting in `cloudbuild.yaml` (KAN-356). The list decides who can open
+  `/moderation`. The secret has to exist before the v0.8.0 deploy: without it the Flask deploy
+  step fails and the previous revision keeps serving. Staging is unchanged and keeps its own
+  secret. Review email stays off.
+- The brand author name is switched off (KAN-434; Adam, 2026-12-06). Production and staging
+  set `BRAND_AUTHOR_USER_IDS=0`, a user id no account has, so the byline, the Recipe JSON-LD
+  `author.name`, the browse cards and the "From the author" line all show the Google account
+  name, as they do in v0.7.5. The Backend code for "Tasteslikegood - classic" ships but does
+  nothing until that setting names an account. Staging had it set to `2` for the two earlier
+  betas.
+- Backend pointer moved from `1d22354` to `b0fbdca` (Backend `dev` tip). Besides the feedback
+  changes above it carries gunicorn 27.0.1 (from 26.2.0), cachetools 8.0.2 (from
+  7.2.8), ddtrace 4.17.1, google-auth 2.62.2, google-api-python-client 2.202.0,
+  python-multipart 0.0.34 and pandas 3.1.1, with SQLAlchemy kept at 2.0 (2.0.57) for psycopg2;
+  the uv build image 0.13.13; and CI changes that do not reach the image. The release pin is
+  re-taken from Backend `main` when the promotion merges.
+- The candidate includes the lockfile-only update of the indirect development dependency
+  `minimatch` from 11.0.9 to 11.0.10 (cookbook #3919).
+
 ## [0.8.2-beta] - staging
 
 On staging as tag `staging-v0.8.2-beta`, for evaluation before the v0.8.0 production release.
