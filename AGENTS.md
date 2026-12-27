@@ -45,10 +45,8 @@ cd ~/.claude/skills/gstack && ./setup --host agy --pack full
 ./setup --status
 ```
 
-A bare setup links only gstack's Core-10 skills since v1.106.4.0. Add
-`--pack full` to either command to link the rest, which the routing below needs
-for `document-release`, `retro`, `design-consultation`, `design-review`,
-`context-save`, `context-restore` and `health`.
+On a new install, bare setup links only the core skills. The commands above
+use `--pack full` to include the opt-in skills referenced in CLAUDE.md.
 
 ## Skill loading by harness
 
@@ -86,7 +84,7 @@ for `document-release`, `retro`, `design-consultation`, `design-review`,
   not clone a second copy. Use the Drive skill's bootstrapper from the repo
   directory for the install check or worker-local refresh, and source the
   printed `GSTACK_LAUNCH_FILE` in each shell that runs gstack commands. For
-  workflow paths and model routing, use the installed checkout's
+  Capy-specific workflow instructions and model routing, use the checkout's
   `capy/skill/gstack/SKILL.md` after the check: the Drive bridge may describe
   an older release. In current gstack, Capy uses `ship/SKILL.md` for
   `/gstack-ship` and `autoplan/DRIVER.md` for `/autoplan`. The Codex profile

@@ -261,21 +261,21 @@ An `@path` entry is loaded into every session, so only the release runbook is im
 
 In Claude Code, use gstack’s `/browse` skill for web browsing rather than calling `mcp__claude-in-chrome__*` tools directly. Capy and other harnesses follow [AGENTS.md](./AGENTS.md#skill-loading-by-harness).
 
-**Local Claude Code setup:** gstack is not vendored into this repo (the `skills` and `.gstack/` `.gitignore` entries keep agent skills out of git). To get the skills below, run `./scripts/install-gstack.sh --pack full` once — it clones gstack into `~/.claude/skills/gstack` and registers the skills. Since gstack v1.106.4.0 a bare setup links only the Core-10 skills; `--pack full` links every skill in the table. Re-running it updates an existing install. Requires [bun](https://bun.sh) and `git`.
+**Local Claude Code setup:** gstack is not vendored into this repo (the `skills` and `.gstack/` `.gitignore` entries keep agent skills out of git). To get the skills below, run `./scripts/install-gstack.sh --pack full` once — it clones gstack into `~/.claude/skills/gstack` and registers the skills. Since gstack v1.106.4.0 a bare setup on a new install links only the core skills; `--pack full` adds the opt-in skills. Re-running it updates an existing install. Requires [bun](https://bun.sh) and `git`.
 
 Common gstack skills (see the installed gstack router for the full list):
 
-| Skill                  | Skill                    | Skill                | Skill                 |
-| ---------------------- | ------------------------ | -------------------- | --------------------- |
-| `/office-hours`        | `/plan-ceo-review`       | `/plan-eng-review`   | `/plan-design-review` |
-| `/design-consultation` | `/design-shotgun`        | `/design-html`       | `/review`             |
-| `/gstack-ship`         | `/land-and-deploy`       | `/canary`            | `/benchmark`          |
-| `/browse`              | `/connect-chrome`        | `/qa`                | `/qa-only`            |
-| `/design-review`       | `/setup-browser-cookies` | `/setup-deploy`      | `/setup-gbrain`       |
-| `/retro`               | `/document-release`      | `/document-generate` | `/codex`              |
-| `/autoplan`            | `/plan-devex-review`     | `/devex-review`      | `/careful`            |
-| `/freeze`              | `/guard`                 | `/unfreeze`          | `/gstack-upgrade`     |
-| `/learn`               | `/context-save`          | `/context-restore`   | `/health`             |
+| Skill                    | Skill                | Skill                | Skill                 |
+| ------------------------ | -------------------- | -------------------- | --------------------- |
+| `/office-hours`          | `/plan-ceo-review`   | `/plan-eng-review`   | `/plan-design-review` |
+| `/design-consultation`   | `/design-shotgun`    | `/design-html`       | `/review`             |
+| `/gstack-ship`           | `/land-and-deploy`   | `/canary`            | `/benchmark`          |
+| `/browse`                | `/connect-chrome`    | `/setup-deploy`      | `/setup-gbrain`       |
+| `/setup-browser-cookies` |                      |                      |                       |
+| `/retro`                 | `/document-release`  | `/document-generate` | `/codex`              |
+| `/autoplan`              | `/plan-devex-review` | `/devex-review`      | `/careful`            |
+| `/freeze`                | `/guard`             | `/unfreeze`          | `/gstack-upgrade`     |
+| `/learn`                 | `/context-save`      | `/context-restore`   | `/health`             |
 
 ## Skill routing
 
@@ -287,12 +287,12 @@ Key routing rules:
 
 - Product ideas, "is this worth building", brainstorming → invoke office-hours
 - Prepare, push, or open a PR → invoke gstack-ship; deployments follow the release runbook
-- QA, test the site, find bugs → invoke qa
+- QA or testing a running app → test the requested surface like a user and report observed behavior before fixing anything
 - Code review, check my diff → invoke review; TASA PRs still require the project’s independent review process
 - Update docs after shipping → invoke document-release
 - Weekly retro → invoke retro
 - Design system, brand → invoke design-consultation
-- Visual audit, design polish → invoke design-review
+- Visual audit or design polish → inspect the live UI at desktop and phone widths; when fixes are requested, show before and after screenshots
 - Architecture review → invoke plan-eng-review
 - Save progress, checkpoint → invoke context-save
 - Resume, restore saved context → invoke context-restore
