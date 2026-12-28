@@ -12,6 +12,7 @@ import { AuthService } from '../../services/auth.service';
 import { GeminiService } from '../../services/gemini.service';
 import { ModalService } from '../../services/modal.service';
 import { PersistenceService } from '../../services/persistence.service';
+import { fenceResponse } from '../../services/recipe-write.test-helpers';
 import { RecipeStateService } from '../../services/recipe-state.service';
 import { ToastService } from '../../services/toast.service';
 import type { Recipe } from '../../recipe.types';
@@ -48,6 +49,7 @@ function setup(initial = recipe()) {
     queued.forEach((effect) => effect.run());
   };
   const persistence = Object.assign(Object.create(PersistenceService.prototype), {
+    auth: { currentUser, sessionGeneration, saveRecipe },
     saveRecipeDetailed,
     publishStateSync: signal('synced'),
   });
@@ -114,12 +116,14 @@ describe('publish toggle synchronization', () => {
     Object.assign(persistence, {
       auth: { currentUser, sessionGeneration, saveRecipe },
       recipeSaves: new Map(),
-      _fetch: requests,
+      _fetch: (path: string, init: RequestInit) =>
+        path.endsWith('/write-fence') ? fenceResponse(recipe()) : requests(path, init),
     });
     const publish = host.togglePublic(host.recipe()!);
     expect(host.recipe()?.is_public).toBe(true);
     host.editedNotes.set('new notes');
     const notes = host.saveNotes();
+    await vi.waitFor(() => expect(requests).toHaveBeenCalledOnce());
     expect(requests).toHaveBeenCalledTimes(1);
     reply.resolve(new Response(null, { status: 500 }));
     await Promise.all([notes, publish]);

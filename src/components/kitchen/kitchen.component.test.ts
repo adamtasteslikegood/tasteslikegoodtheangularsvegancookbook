@@ -17,7 +17,9 @@ import { kitchenMatcher, routes } from '../../app.routes';
 import { AuthService } from '../../services/auth.service';
 import { GeminiService } from '../../services/gemini.service';
 import { PersistenceService } from '../../services/persistence.service';
+import { fenceResponse } from '../../services/recipe-write.test-helpers';
 import { RecipeStateService } from '../../services/recipe-state.service';
+import { ToastService } from '../../services/toast.service';
 import { ModalService } from '../../services/modal.service';
 import { DELETE_CHECK_TIMEOUT_MS, FeedbackService } from '../../services/feedback.service';
 import type { Cookbook, User } from '../../auth.types';
@@ -93,6 +95,7 @@ describe('KitchenComponent routable cookbooks (KAN-321)', () => {
         { provide: ActivatedRoute, useValue: { paramMap: params.asObservable() } },
         { provide: Router, useValue: { navigate } },
         { provide: AuthService, useValue: auth },
+        { provide: ToastService, useValue: { show: vi.fn() } },
         {
           provide: PersistenceService,
           useValue: opts.useRecipePersistence
@@ -534,6 +537,8 @@ describe('KitchenComponent routable cookbooks (KAN-321)', () => {
   // keep-or-delete choice and left the feedback public.
   describe('delete dialog feedback check (KAN-356)', () => {
     const copy = { id: 'r-1', name: 'Saved Noodles', sourceRecipeId: 'pub-1' } as unknown as Recipe;
+    const fence = '/api/recipes/r-1/write-fence';
+    const prepare = () => vi.fn().mockResolvedValueOnce(fenceResponse(copy));
     const signIn = (user: ReturnType<typeof createKitchen>['user']) =>
       user.update((u) => (u ? { ...u, isGuest: false, authProvider: 'google' } : u));
 
@@ -640,13 +645,14 @@ describe('KitchenComponent routable cookbooks (KAN-321)', () => {
     });
 
     it('uses a plain recipe DELETE when Keep is left selected', async () => {
-      const fetch = vi.fn().mockResolvedValue(Response.json({}));
+      const fetch = prepare().mockResolvedValue(Response.json({}));
       vi.stubGlobal('fetch', fetch);
       const { kitchen, auth, injector } = await openCopyDialog();
       await kitchen.confirmDeleteRecipe();
 
-      expect(fetch).toHaveBeenCalledExactlyOnceWith(
-        '/api/recipes/r-1',
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([fence, '/api/recipes/r-1/write']);
+      expect(fetch).toHaveBeenLastCalledWith(
+        '/api/recipes/r-1/write',
         expect.objectContaining({ method: 'DELETE', credentials: 'include' })
       );
       expect(injector.get(FeedbackService).remove).not.toHaveBeenCalled();
@@ -656,7 +662,7 @@ describe('KitchenComponent routable cookbooks (KAN-321)', () => {
     it.each([401, 404])(
       'does not claim a signed-in Keep deletion succeeded on HTTP %s',
       async (status) => {
-        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({}, { status })));
+        vi.stubGlobal('fetch', prepare().mockResolvedValue(Response.json({}, { status })));
         const { kitchen, auth, injector } = await openCopyDialog();
         await kitchen.confirmDeleteRecipe();
 
@@ -676,10 +682,11 @@ describe('KitchenComponent routable cookbooks (KAN-321)', () => {
         let finish!: (response: Response) => void;
         vi.stubGlobal(
           'fetch',
-          vi.fn(() => new Promise((resolve) => (finish = resolve)))
+          prepare().mockImplementation(() => new Promise((resolve) => (finish = resolve)))
         );
         const { kitchen, auth, user } = await openCopyDialog();
         const deleting = kitchen.confirmDeleteRecipe();
+        await flush();
         if (change === 'switched account') user.update((u) => ({ ...u!, id: 'user-2' }));
         else auth.sessionGeneration.update((n) => n + 1);
         finish(Response.json({}));
@@ -696,27 +703,32 @@ describe('KitchenComponent routable cookbooks (KAN-321)', () => {
       { kind: 'ok', state: { role: 'cook', entry: { id: '17' } } },
       { kind: 'ok', state: { role: 'cook', entry: { id: 17, deleted_at: '2026-12-14' } } },
     ])('never opts in without a confirmed active numeric cook entry: %j', async (result) => {
-      const fetch = vi.fn().mockResolvedValue(Response.json({}));
+      const fetch = prepare().mockResolvedValue(Response.json({}));
       vi.stubGlobal('fetch', fetch);
       const { kitchen } = await openCopyDialog(async () => result);
       expect(kitchen.deleteFeedbackTarget()).toBeNull();
       kitchen.deleteFeedbackToo.set(true);
       await kitchen.confirmDeleteRecipe();
-      expect(fetch).toHaveBeenCalledExactlyOnceWith(
-        '/api/recipes/r-1',
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([fence, '/api/recipes/r-1/write']);
+      expect(fetch).toHaveBeenLastCalledWith(
+        '/api/recipes/r-1/write',
         expect.objectContaining({ method: 'DELETE' })
       );
     });
 
     it('opts in with one authenticated recipe DELETE fenced by the observed entry', async () => {
-      const fetch = vi.fn().mockResolvedValue(Response.json({}));
+      const fetch = prepare().mockResolvedValue(Response.json({}));
       vi.stubGlobal('fetch', fetch);
       const { kitchen, auth, injector } = await openCopyDialog();
       kitchen.deleteFeedbackToo.set(true);
       await kitchen.confirmDeleteRecipe();
 
-      expect(fetch).toHaveBeenCalledExactlyOnceWith(
-        '/api/recipes/r-1?delete_feedback=true&expected_feedback_id=17',
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        fence,
+        '/api/recipes/r-1/write?delete_feedback=true&expected_feedback_id=17',
+      ]);
+      expect(fetch).toHaveBeenLastCalledWith(
+        '/api/recipes/r-1/write?delete_feedback=true&expected_feedback_id=17',
         expect.objectContaining({ method: 'DELETE', credentials: 'include' })
       );
       expect(injector.get(FeedbackService).remove).not.toHaveBeenCalled();
@@ -728,11 +740,12 @@ describe('KitchenComponent routable cookbooks (KAN-321)', () => {
       let finish!: (response: Response) => void;
       vi.stubGlobal(
         'fetch',
-        vi.fn(() => new Promise((resolve) => (finish = resolve)))
+        prepare().mockImplementation(() => new Promise((resolve) => (finish = resolve)))
       );
       const { kitchen, auth, user } = await openCopyDialog();
       kitchen.deleteFeedbackToo.set(true);
       const deleting = kitchen.confirmDeleteRecipe();
+      await flush();
       user.update((u) => ({ ...u!, id: 'user-2' }));
       finish(Response.json({}));
       await deleting;
@@ -750,7 +763,7 @@ describe('KitchenComponent routable cookbooks (KAN-321)', () => {
     ] as const)(
       'keeps the selected joint deletion and shows the right error on %s',
       async (status, message) => {
-        const fetch = vi.fn();
+        const fetch = prepare();
         if (status === 'network') fetch.mockRejectedValue(new TypeError('Network unreachable'));
         else fetch.mockResolvedValue(Response.json({}, { status }));
         vi.stubGlobal('fetch', fetch);
@@ -765,12 +778,17 @@ describe('KitchenComponent routable cookbooks (KAN-321)', () => {
         expect(kitchen.deleteSignInRequired()).toBe(status === 401);
         expect(auth.deleteRecipe).not.toHaveBeenCalled();
         expect(injector.get(FeedbackService).remove).not.toHaveBeenCalled();
-        expect(fetch).toHaveBeenCalledOnce();
+        expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+          fence,
+          '/api/recipes/r-1/write?delete_feedback=true&expected_feedback_id=17',
+        ]);
       }
     );
 
     it('can recheck a missing copy without inferring the feedback outcome or dropping the opt-in', async () => {
-      const fetch = vi.fn().mockImplementation(async () => Response.json({}, { status: 404 }));
+      const fetch = prepare()
+        .mockResolvedValueOnce(Response.json({}, { status: 404 }))
+        .mockResolvedValueOnce(fenceResponse(null));
       vi.stubGlobal('fetch', fetch);
       const { kitchen, auth } = await openCopyDialog();
       kitchen.deleteFeedbackToo.set(true);
@@ -778,18 +796,45 @@ describe('KitchenComponent routable cookbooks (KAN-321)', () => {
       await kitchen.recheckDeletedCopy();
 
       expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-        '/api/recipes/r-1?delete_feedback=true&expected_feedback_id=17',
-        '/api/recipes/r-1',
+        fence,
+        '/api/recipes/r-1/write?delete_feedback=true&expected_feedback_id=17',
+        fence,
       ]);
       expect(kitchen.deleteError()).toMatch(/not available.*feedback.*unconfirmed/i);
       expect(kitchen.deleteFeedbackToo()).toBe(true);
       expect(auth.deleteRecipe).not.toHaveBeenCalled();
     });
 
+    it.each(['recheck', 'retry'])(
+      'reconciles a tombstone on joint %s without claiming feedback was removed',
+      async (action) => {
+        const fetch = prepare()
+          .mockRejectedValueOnce(new TypeError('reply lost'))
+          .mockResolvedValueOnce(fenceResponse(null, true));
+        vi.stubGlobal('fetch', fetch);
+        const { kitchen, auth, injector } = await openCopyDialog();
+        kitchen.deleteFeedbackToo.set(true);
+        await kitchen.confirmDeleteRecipe();
+        expect(auth.deleteRecipe).not.toHaveBeenCalled();
+        if (action === 'recheck') await kitchen.recheckDeletedCopy();
+        else await kitchen.confirmDeleteRecipe();
+        expect(auth.deleteRecipe).toHaveBeenCalledExactlyOnceWith(copy.id);
+        expect(kitchen.showDeleteConfirmation()).toBe(false);
+        expect(injector.get(ToastService).show).toHaveBeenCalledWith(
+          expect.stringMatching(/copy.*deleted.*feedback.*unconfirmed/i)
+        );
+        expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+          fence,
+          '/api/recipes/r-1/write?delete_feedback=true&expected_feedback_id=17',
+          fence,
+        ]);
+      }
+    );
+
     it('retries an ambiguous deletion with the same opt-in and expected entry', async () => {
-      const fetch = vi
-        .fn()
+      const fetch = prepare()
         .mockRejectedValueOnce(new TypeError('Reply lost'))
+        .mockResolvedValueOnce(fenceResponse(copy))
         .mockResolvedValue(Response.json({}, { status: 404 }));
       vi.stubGlobal('fetch', fetch);
       const { kitchen } = await openCopyDialog();
@@ -797,16 +842,18 @@ describe('KitchenComponent routable cookbooks (KAN-321)', () => {
       await kitchen.confirmDeleteRecipe();
       await kitchen.confirmDeleteRecipe();
       expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-        '/api/recipes/r-1?delete_feedback=true&expected_feedback_id=17',
-        '/api/recipes/r-1?delete_feedback=true&expected_feedback_id=17',
+        fence,
+        '/api/recipes/r-1/write?delete_feedback=true&expected_feedback_id=17',
+        fence,
+        '/api/recipes/r-1/write?delete_feedback=true&expected_feedback_id=17',
       ]);
       expect(kitchen.deleteError()).toMatch(/could not be confirmed/i);
     });
 
     it('requires a fresh choice after the server detects changed feedback', async () => {
-      const fetch = vi
-        .fn()
+      const fetch = prepare()
         .mockResolvedValueOnce(Response.json({ code: 'feedback_changed' }, { status: 409 }))
+        .mockResolvedValueOnce(fenceResponse(copy))
         .mockResolvedValueOnce(Response.json({}));
       vi.stubGlobal('fetch', fetch);
       const lookup = vi
@@ -825,8 +872,10 @@ describe('KitchenComponent routable cookbooks (KAN-321)', () => {
       kitchen.deleteFeedbackToo.set(true);
       await kitchen.confirmDeleteRecipe();
       expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-        '/api/recipes/r-1?delete_feedback=true&expected_feedback_id=17',
-        '/api/recipes/r-1?delete_feedback=true&expected_feedback_id=18',
+        fence,
+        '/api/recipes/r-1/write?delete_feedback=true&expected_feedback_id=17',
+        fence,
+        '/api/recipes/r-1/write?delete_feedback=true&expected_feedback_id=18',
       ]);
     });
 

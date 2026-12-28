@@ -3,12 +3,15 @@ import { AuthService } from './auth.service';
 import { DELETE_CHECK_TIMEOUT_MS, isSignedIn } from './feedback.service';
 import { Recipe } from '../recipe.types';
 import { Cookbook, User } from '../auth.types';
+import { adoptImagePipelineFields, recipeFromRow, RecipeRow } from '../utils/recipe-row';
 import {
-  adoptImagePipelineFields,
-  recipeFromRow,
-  RecipeRow,
-  withoutLegacySelfSource,
-} from '../utils/recipe-row';
+  boundedRequest,
+  matchesToggle,
+  publicationFromRow,
+  validFence,
+  type WriteFence,
+  writePath,
+} from './recipe-write';
 import {
   beginMembershipOp,
   DELETE_CANONICAL_LOCK_REFUSAL,
@@ -47,9 +50,13 @@ export {
   shouldWriteCookbookMembership,
 };
 
-type JointDeleteFailure = 'sign-in' | 'not-copy' | 'feedback-changed' | 'unconfirmed' | 'failed';
+type JointDeleteFailure =
+  'sign-in' | 'not-copy' | 'feedback-changed' | 'unconfirmed' | 'copy-deleted' | 'failed';
 type JointDeleteOutcome = { ok: true } | { ok: false; reason: JointDeleteFailure };
 type RecipeDeleteOutcome = DeleteOutcome | { ok: false; message: string; signInRequired: true };
+type Preparation = WriteFence | { error: Response };
+type SaveKind = 'save' | 'publication' | 'restore';
+type SaveResult = SaveOutcome & { identity?: unknown; recovered?: Recipe };
 export const PUBLICATION_CHANGE = Symbol('publicationChange');
 const SAVE_WAIT_MS = 15_000;
 const saveUnconfirmed = { ok: false, refusal: 'sync', unconfirmed: true } as const;
@@ -74,8 +81,8 @@ export class PersistenceService {
   private _apiSynced = false;
   private readonly auth = inject(AuthService);
   private readonly recipeSaves = new Map<string, Promise<SaveOutcome>>();
-  private deleting?: Set<string>;
-  private uncertainSaves?: Set<string>;
+  private exclusiveWrites?: Set<string>;
+  private uncertainWrites?: Set<string>;
 
   /**
    * KAN-139 — publish state is server-owned, so the publish toggle renders
@@ -131,7 +138,11 @@ export class PersistenceService {
     const user = this.auth.currentUser();
     if (!user) return { ok: true, noSession: true };
     const key = recipeKey(user.id, recipe.id);
-    if (this.deleting?.has(key) || this.uncertainSaves?.has(key)) return saveUnconfirmed;
+    if (
+      this.exclusiveWrites?.has(key) ||
+      user.deletedRecipes?.some((d) => d.recipe.id === recipe.id)
+    )
+      return saveUnconfirmed;
     const generation = this.auth.sessionGeneration();
 
     // Whether this id was ALREADY a saved row before the optimistic write
@@ -144,7 +155,7 @@ export class PersistenceService {
     // Always update localStorage first for instant UI feedback.
     this.auth.saveRecipe(recipe);
 
-    const outcome = await this._apiSaveRecipe(recipe, changePublication);
+    const outcome = await this._apiSaveRecipe(recipe, changePublication ? 'publication' : 'save');
 
     // KAN-241: the server said "you already have this recipe" — the optimistic
     // localStorage write above added a ghost (fresh UUID, so auth.saveRecipe's
@@ -223,55 +234,45 @@ export class PersistenceService {
     }
   }
 
-  async readRecipePublication(
-    recipeId: string
-  ): Promise<Pick<
-    Recipe,
-    | 'is_public'
-    | 'slug'
-    | 'is_canonical'
-    | 'origin'
-    | 'sourceSlug'
-    | 'sourceRecipeId'
-    | 'first_published_at'
-  > | null> {
-    if (this.uncertainSaves?.has(recipeKey(this.auth.currentUser()?.id, recipeId))) return null;
-    try {
+  async readRecipePublication(recipeId: string) {
+    const user = this.auth.currentUser();
+    if (!user) return null;
+    const generation = this.auth.sessionGeneration();
+    const key = recipeKey(user.id, recipeId);
+    if (this.exclusiveWrites?.has(key)) return null;
+    if (this.uncertainWrites?.has(key)) {
+      const recovery = await this.recoverRecipe(recipeId, key);
+      return this.isSameSession(user.id, generation) &&
+        recovery &&
+        'recipe' in recovery &&
+        recovery.recipe
+        ? publicationFromRow(recovery.recipe, recipeId)
+        : null;
+    }
+    return boundedRequest(10_000, async (signal) => {
       const res = await this._fetch(`/api/recipes/${encodeURIComponent(recipeId)}`, {
         cache: 'no-store',
-        signal: AbortSignal.timeout(10_000),
+        signal,
       });
       if (!res.ok) return null;
-      const row: RecipeRow = await res.json();
-      if (
-        row?.id !== recipeId ||
-        !row.data ||
-        typeof row.is_public !== 'boolean' ||
-        typeof row.is_canonical !== 'boolean' ||
-        !(row.slug === null || typeof row.slug === 'string')
-      ) {
-        return null;
-      }
-      const {
-        is_public,
-        slug,
-        is_canonical,
-        origin,
-        sourceSlug,
-        sourceRecipeId,
-        first_published_at,
-      } = recipeFromRow(row);
-      return withoutLegacySelfSource(row.data.slug, {
-        is_public,
-        slug,
-        is_canonical,
-        origin: 'origin' in row ? (row.origin ?? undefined) : origin,
-        sourceSlug,
-        sourceRecipeId,
-        ...('first_published_at' in row ? { first_published_at } : {}),
-      });
-    } catch {
-      return null;
+      const row = await res.json();
+      if (!this.isSameSession(user.id, generation) || this.uncertainWrites?.has(key)) return null;
+      return publicationFromRow(row, recipeId);
+    });
+  }
+
+  private async recoverRecipe(recipeId: string, key: string) {
+    if (this.exclusiveWrites?.has(key) || this.recipeSaves?.has(key)) return null;
+    (this.exclusiveWrites ??= new Set()).add(key);
+    try {
+      return await this.withRecipeFence(
+        recipeId,
+        async (prepared) => prepared,
+        undefined,
+        DELETE_CHECK_TIMEOUT_MS
+      );
+    } finally {
+      this.exclusiveWrites.delete(key);
     }
   }
 
@@ -289,48 +290,32 @@ export class PersistenceService {
     const user = this.auth.currentUser();
     if (!user) return { ok: false, message: DELETE_SYNC_FAILURE };
     const key = recipeKey(user.id, recipeId);
-    if (this.recipeSaves?.has(key) || this.deleting?.has(key)) {
+    if (this.recipeSaves?.has(key) || this.exclusiveWrites?.has(key)) {
       return { ok: false, message: 'This recipe is still syncing. Try deleting it again shortly.' };
     }
-    (this.deleting ??= new Set()).add(key);
-    try {
-      return await this.deleteSavedRecipe(recipeId, user);
-    } finally {
-      this.deleting.delete(key);
-    }
-  }
-
-  private async deleteSavedRecipe(recipeId: string, user: User): Promise<RecipeDeleteOutcome> {
-    const generation = this.auth.sessionGeneration();
-
-    let outcome: DeleteOutcome;
-    try {
-      const res = await this._fetch(`/api/recipes/${encodeURIComponent(recipeId)}`, {
-        method: 'DELETE',
-      });
-      if (res.status === 401) {
-        return {
-          ok: false,
-          signInRequired: true,
-          message: 'Your session expired. Sign in with Google to delete the saved copy.',
-        };
-      }
-      if (isSignedIn(user) && res.status === 404) {
-        return {
-          ok: false,
-          message:
-            'Could not confirm the copy was deleted. Refresh Kitchen or sign in again to check.',
-        };
-      }
-      outcome = await interpretDeleteResponse(res);
-    } catch (err) {
-      console.warn(`[PersistenceService] deleteRecipe failed for ${recipeId}:`, err);
-      outcome = { ok: false, message: DELETE_SYNC_FAILURE };
-    }
-
-    // Soft-delete locally (recycle bin); the backend hard-deletes (KAN-290).
-    if (outcome.ok && this.isSameSession(user.id, generation)) this.auth.deleteRecipe(recipeId);
-    return outcome;
+    return this.deleteSavedRecipe<RecipeDeleteOutcome>(
+      recipeId,
+      key,
+      async (res) => {
+        if (res.status === 401) {
+          return {
+            ok: false,
+            signInRequired: true,
+            message: 'Your session expired. Sign in with Google to delete the saved copy.',
+          };
+        }
+        if (isSignedIn(user) && res.status === 404) {
+          return {
+            ok: false,
+            message:
+              'Could not confirm the copy was deleted. Refresh Kitchen or sign in again to check.',
+          };
+        }
+        return interpretDeleteResponse(res);
+      },
+      { ok: false, message: DELETE_SYNC_FAILURE },
+      { ok: true }
+    );
   }
 
   async deleteRecipeAndFeedback(
@@ -340,44 +325,80 @@ export class PersistenceService {
     const user = this.auth.currentUser();
     if (!isSignedIn(user)) return { ok: false, reason: 'sign-in' };
     const key = recipeKey(user?.id, recipeId);
-    if (this.recipeSaves?.has(key) || this.deleting?.has(key))
+    if (this.recipeSaves?.has(key) || this.exclusiveWrites?.has(key))
       return { ok: false, reason: 'failed' };
-    (this.deleting ??= new Set()).add(key);
-    const generation = this.auth.sessionGeneration();
     const query = new URLSearchParams({
       delete_feedback: 'true',
       expected_feedback_id: String(expectedFeedbackId),
     });
-    try {
-      const res = await this._fetch(`/api/recipes/${encodeURIComponent(recipeId)}?${query}`, {
-        method: 'DELETE',
-        redirect: 'error',
-        signal: AbortSignal.timeout(30_000),
-      });
-      switch (res.status) {
-        case 200:
-          if (this.isSameSession(user?.id, generation)) {
-            this.auth.deleteRecipe(recipeId);
+    return this.deleteSavedRecipe<JointDeleteOutcome>(
+      recipeId,
+      key,
+      async (res) => {
+        switch (res.status) {
+          case 200:
+            return { ok: true };
+          case 400:
+            return { ok: false, reason: 'not-copy' };
+          case 401:
+            return { ok: false, reason: 'sign-in' };
+          case 409: {
+            const body = await res.json().catch(() => null);
+            if (body?.code === 'feedback_changed') return { ok: false, reason: 'feedback-changed' };
+            return { ok: false, reason: 'failed' };
           }
-          return { ok: true };
-        case 400:
-          return { ok: false, reason: 'not-copy' };
-        case 401:
-          return { ok: false, reason: 'sign-in' };
-        case 409: {
-          const body = await res.json().catch(() => null);
-          if (body?.code === 'feedback_changed') return { ok: false, reason: 'feedback-changed' };
-          return { ok: false, reason: 'failed' };
+          case 412:
+          case 428:
+          case 500:
+            return { ok: false, reason: 'failed' };
+          default:
+            return { ok: false, reason: 'unconfirmed' };
         }
-        case 500:
-          return { ok: false, reason: 'failed' };
-        default:
-          return { ok: false, reason: 'unconfirmed' };
-      }
-    } catch {
-      return { ok: false, reason: 'unconfirmed' };
+      },
+      { ok: false, reason: 'unconfirmed' },
+      { ok: false, reason: 'copy-deleted' },
+      `?${query}`
+    );
+  }
+
+  private async deleteSavedRecipe<T extends { ok: boolean }>(
+    id: string,
+    key: string,
+    interpret: (res: Response) => Promise<T>,
+    unconfirmed: T,
+    alreadyDeleted: T,
+    query = ''
+  ): Promise<T> {
+    const user = this.auth.currentUser();
+    const generation = this.auth.sessionGeneration();
+    (this.exclusiveWrites ??= new Set()).add(key);
+    try {
+      const outcome = await this.withRecipeFence<T | 'deleted' | null>(
+        id,
+        async (prepared, signal) => {
+          if ('error' in prepared) {
+            return prepared.error.status === 401 ? interpret(prepared.error) : null;
+          }
+          if (prepared.deleted) return 'deleted';
+          if (!prepared.recipe) return user?.isGuest ? 'deleted' : null;
+          const res = await this._fetch(writePath(id) + query, {
+            method: 'DELETE',
+            redirect: 'error',
+            signal,
+            headers: { 'X-Recipe-Revision': prepared.revision },
+          });
+          if (res.status === 408 || res.status >= 502) return null;
+          return interpret(res);
+        },
+        undefined,
+        30_000
+      );
+      if (!outcome) (this.uncertainWrites ??= new Set()).add(key);
+      if (!this.isSameSession(user?.id, generation)) return unconfirmed;
+      if (outcome === 'deleted' || outcome?.ok) this.auth.deleteRecipe(id);
+      return outcome === 'deleted' ? alreadyDeleted : (outcome ?? unconfirmed);
     } finally {
-      this.deleting.delete(key);
+      this.exclusiveWrites.delete(key);
     }
   }
 
@@ -389,34 +410,29 @@ export class PersistenceService {
 
   async checkSavedCopy(
     recipeId: string
-  ): Promise<'available' | 'unavailable' | 'sign-in' | 'error'> {
-    try {
-      const res = await this._fetch(`/api/recipes/${encodeURIComponent(recipeId)}`, {
-        cache: 'no-store',
-        signal: AbortSignal.timeout(DELETE_CHECK_TIMEOUT_MS),
-      });
-      if (res.status === 200) return 'available';
-      if (res.status === 404) return 'unavailable';
-      if (res.status === 401) return 'sign-in';
-      return 'error';
-    } catch {
-      return 'error';
+  ): Promise<'available' | 'unavailable' | 'deleted' | 'sign-in' | 'error'> {
+    const user = this.auth.currentUser();
+    if (!user) return 'sign-in';
+    const generation = this.auth.sessionGeneration();
+    const result = await this.recoverRecipe(recipeId, recipeKey(user.id, recipeId));
+    if (!result || !this.isSameSession(user.id, generation)) return 'error';
+    if ('error' in result) return result.error.status === 401 ? 'sign-in' : 'error';
+    if (result.deleted) {
+      this.auth.deleteRecipe(recipeId);
+      return 'deleted';
     }
+    return result.recipe ? 'available' : 'unavailable';
   }
 
-  async restoreRecipe(recipeId: string): Promise<void> {
+  async restoreRecipe(recipeId: string): Promise<SaveOutcome> {
     const user = this.auth.currentUser();
-    if (!user) return;
-    if (this.deleting?.has(recipeKey(user.id, recipeId))) return;
+    if (!user) return { ok: false, noSession: true };
+    const key = recipeKey(user.id, recipeId);
+    if (this.exclusiveWrites?.has(key) || this.recipeSaves?.has(key)) return saveUnconfirmed;
 
     const entry = (user.deletedRecipes || []).find((d) => d.recipe.id === recipeId);
-    if (!entry) return;
-
-    // Restore locally
-    this.auth.restoreRecipe(recipeId);
-
-    // Re-save to backend
-    await this._apiSaveRecipe(entry.recipe);
+    if (!entry) return { ok: false, refusal: 'sync' };
+    return this._apiSaveRecipe(entry.recipe, 'restore');
   }
 
   async permanentlyDeleteRecipe(recipeId: string): Promise<void> {
@@ -649,94 +665,117 @@ export class PersistenceService {
     this._settleFirstSync();
   }
 
-  /** POST a recipe to Flask; the endpoint upserts same-owner recipes, so
-   *  re-saves are idempotent (201 both on create and on update).
-   *  Never rejects — background-sync callers (restoreRecipe,
-   *  addRecipeToCookbook, ...) rely on that. Resolves to a `SaveOutcome`
-   *  instead, so callers that need to react to a failed sync (e.g. revert
-   *  optimistic UI state) can check `.ok`, and the publish path can read
-   *  `.refusal` to say WHY. Was a bare `false` before KAN-155, which is
-   *  exactly what made a refusal indistinguishable from a network failure. */
-  private async _apiSaveRecipe(recipe: Recipe, changePublication = false): Promise<SaveOutcome> {
+  private async withRecipeFence<T>(
+    id: string,
+    run: (prepared: Preparation, signal: AbortSignal) => Promise<T>,
+    previous?: Promise<SaveOutcome>,
+    waitMs = SAVE_WAIT_MS
+  ): Promise<T | null> {
+    const accountId = this.auth.currentUser()?.id;
+    const generation = this.auth.sessionGeneration();
+    const sameSession = () => this.isSameSession(accountId, generation);
+    const result = await boundedRequest(waitMs, async (signal, expired) => {
+      if (previous) await previous;
+      if (expired() || !sameSession()) return null;
+      const response = await this._fetch(`${writePath(id)}-fence`, {
+        method: 'POST',
+        body: '{}',
+        cache: 'no-store',
+        redirect: 'error',
+        signal,
+      });
+      if (response.status !== 200) return run({ error: response }, signal);
+      const prepared: WriteFence = await response.json();
+      if (expired() || !sameSession() || !validFence(prepared, id)) return null;
+      this.uncertainWrites?.delete(recipeKey(accountId, id));
+      return run(prepared, signal);
+    });
+    return sameSession() ? result : null;
+  }
+
+  private async _apiSaveRecipe(recipe: Recipe, kind: SaveKind = 'save'): Promise<SaveOutcome> {
     const accountId = this.auth.currentUser()?.id;
     const generation = this.auth.sessionGeneration();
     const key = recipeKey(accountId, recipe.id);
-    if (this.deleting?.has(key) || this.uncertainSaves?.has(key)) return saveUnconfirmed;
+    if (this.exclusiveWrites?.has(key)) return saveUnconfirmed;
     const previous = this.recipeSaves.get(key);
-    const deadline = Date.now() + SAVE_WAIT_MS;
-    let expired = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const timeout = new Promise<SaveOutcome>((resolve) => {
-      timer = setTimeout(() => {
-        expired = true;
-        (this.uncertainSaves ??= new Set()).add(key);
-        resolve(saveUnconfirmed);
-      }, SAVE_WAIT_MS);
-    });
-    const send = () =>
-      expired || Date.now() >= deadline || this.uncertainSaves?.has(key)
-        ? Promise.resolve(saveUnconfirmed)
-        : this.postRecipe(recipe, accountId, generation, changePublication);
-    const current = (previous ? previous.then(send) : send()).finally(() => {
-      clearTimeout(timer);
-      if (this.recipeSaves.get(key) === current) {
-        this.recipeSaves.delete(key);
-        this.uncertainSaves?.delete(key);
-      }
-    });
+    const current = this.withRecipeFence<SaveResult>(
+      recipe.id,
+      (prepared, signal) => this.postRecipe(recipe, prepared, signal, kind),
+      previous
+    )
+      .then((result) => {
+        const { identity, recovered, ...outcome }: SaveResult = result ?? saveUnconfirmed;
+        if (outcome.unconfirmed) (this.uncertainWrites ??= new Set()).add(key);
+        if (!this.isSameSession(accountId, generation)) return { ok: false, noSession: true };
+        if (outcome.ok && kind === 'restore') {
+          this.auth.restoreRecipe(recipe.id);
+          if (recovered) this.auth.saveRecipe(recovered);
+        }
+        if (identity) {
+          const local = this.auth.currentUser()?.savedRecipes.find((r) => r.id === recipe.id);
+          if (local) {
+            const syncedRecipe = recipeWithServerIdentity(local, identity);
+            if (syncedRecipe !== local) this.auth.saveRecipe(syncedRecipe);
+          }
+        }
+        return outcome;
+      })
+      .finally(() => {
+        if (this.recipeSaves.get(key) === current) this.recipeSaves.delete(key);
+      });
     this.recipeSaves.set(key, current);
-    return Promise.race([current, timeout]);
+    return current;
   }
 
   private async postRecipe(
     recipe: Recipe,
-    accountId: string | undefined,
-    generation: number,
-    changePublication: boolean
-  ): Promise<SaveOutcome> {
-    if (!this.isSameSession(accountId, generation)) return { ok: false, noSession: true };
-    try {
-      const payload = { ...recipe };
-      delete payload.slug;
-      if (!changePublication) delete payload.is_public;
-      const res = await this._fetch('/api/recipes', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      const refused = await interpretSaveResponse(res);
-      if (refused) {
-        if (refused.refusal === 'sync') {
-          console.warn(`[PersistenceService] saveRecipe ${res.status}`);
-        }
-        return refused;
-      }
-      // Publish flow: the server may assign a different slug than the client
-      // sent (uniqueness collision suffix), so mirror its authoritative
-      // value back into local state — otherwise the /r/<slug> link in the UI
-      // silently points at another recipe or 404s until the next reload.
-      // Immutable on purpose (KAN-149 / #3262): zoneless change detection
-      // only re-renders on a signal change, so an in-place `recipe.slug =`
-      // write updated the store but never the screen. Callers that render
-      // this recipe must re-read it from auth state after the sync resolves.
-      try {
-        const body = await res.json();
-        if (changePublication && typeof body?.is_public !== 'boolean') return saveUnconfirmed;
-        if (this.isSameSession(accountId, generation)) {
-          const local = this.auth.currentUser()?.savedRecipes.find((r) => r.id === recipe.id);
-          if (local) {
-            const syncedRecipe = recipeWithServerIdentity(local, body);
-            if (syncedRecipe !== local) this.auth.saveRecipe(syncedRecipe);
-          }
-        }
-      } catch {
-        if (changePublication) return saveUnconfirmed;
-        // Body missing or not JSON — keep the optimistic local identity.
-      }
-      return { ok: true };
-    } catch (err) {
-      console.warn('[PersistenceService] apiSaveRecipe failed:', err);
-      return saveUnconfirmed;
+    prepared: Preparation,
+    signal: AbortSignal,
+    kind: SaveKind
+  ): Promise<SaveResult> {
+    if ('error' in prepared)
+      return (await interpretSaveResponse(prepared.error)) ?? saveUnconfirmed;
+    if (prepared.deleted && kind !== 'restore') return saveUnconfirmed;
+    if (kind === 'publication' && !matchesToggle(prepared.recipe, recipe)) return saveUnconfirmed;
+    if (kind === 'restore' && prepared.recipe) {
+      return {
+        ok: true,
+        recovered: {
+          ...recipeFromRow(prepared.recipe),
+          ...publicationFromRow(prepared.recipe, recipe.id),
+          id: recipe.id,
+        },
+      };
     }
+    const payload = { ...recipe };
+    delete payload.slug;
+    if (kind !== 'publication') delete payload.is_public;
+    const res = await this._fetch(writePath(recipe.id), {
+      method: 'POST',
+      redirect: 'error',
+      signal,
+      headers: {
+        'X-Recipe-Revision': prepared.revision,
+        ...(kind === 'restore' ? { 'X-Recipe-Restore': '1' } : {}),
+      },
+      body: JSON.stringify(payload),
+    });
+    const refused = await interpretSaveResponse(res);
+    if (refused) {
+      return (res.status === 408 || res.status >= 500) && refused.refusal === 'sync'
+        ? saveUnconfirmed
+        : refused;
+    }
+    const identity = await res.json();
+    if (
+      !identity ||
+      typeof identity !== 'object' ||
+      (identity.id !== undefined && identity.id !== recipe.id)
+    )
+      return saveUnconfirmed;
+    if (kind === 'publication' && identity.is_public !== recipe.is_public) return saveUnconfirmed;
+    return { ok: true, identity };
   }
 
   /** Fetch with session cookie and JSON content-type. */

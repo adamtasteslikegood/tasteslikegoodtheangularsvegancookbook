@@ -6,6 +6,7 @@ import { AuthService } from '../../services/auth.service';
 import { PersistenceService } from '../../services/persistence.service';
 import { GeminiService } from '../../services/gemini.service';
 import { RecipeStateService } from '../../services/recipe-state.service';
+import { ToastService } from '../../services/toast.service';
 import { ModalService } from '../../services/modal.service';
 import {
   DELETE_CHECK_TIMEOUT_MS,
@@ -99,6 +100,7 @@ export class KitchenComponent {
   readonly authService = inject(AuthService);
   private readonly persistenceService = inject(PersistenceService);
   private readonly recipeState = inject(RecipeStateService);
+  private readonly toast = inject(ToastService);
   private readonly geminiService = inject(GeminiService);
   readonly modalService = inject(ModalService);
   private readonly feedbackService = inject(FeedbackService);
@@ -503,6 +505,7 @@ export class KitchenComponent {
     try {
       const result = await this.persistenceService.checkSavedCopy(dialog.recipe.id);
       if (!this.isCurrentDeleteDialog(dialog)) return;
+      if (result === 'deleted') return this.finishDelete(dialog.recipe.id, true);
       if (result === 'sign-in') this.jointDeleteIssue.set('sign-in');
       this.deleteError.set(
         {
@@ -544,6 +547,7 @@ export class KitchenComponent {
         if (!this.isCurrentDeleteDialog(dialog)) return;
         if (!outcome.ok) {
           const reason = outcome.reason;
+          if (reason === 'copy-deleted') return this.finishDelete(r.id, true);
           if (reason === 'sign-in' || reason === 'feedback-changed' || reason === 'unconfirmed') {
             this.jointDeleteIssue.set(reason);
           }
@@ -570,12 +574,17 @@ export class KitchenComponent {
           return;
         }
       }
-      if (this.recipeState.currentRecipe()?.id === r.id) {
-        this.recipeState.clearRecipe();
-      }
-      this.closeDeleteDialog();
+      this.finishDelete(r.id);
     } finally {
       this.deleteInFlight.set(false);
+    }
+  }
+
+  private finishDelete(recipeId: string, feedbackUnconfirmed = false) {
+    if (this.recipeState.currentRecipe()?.id === recipeId) this.recipeState.clearRecipe();
+    this.closeDeleteDialog();
+    if (feedbackUnconfirmed) {
+      this.toast.show('The saved copy was deleted. The feedback outcome is still unconfirmed.');
     }
   }
 
@@ -597,7 +606,17 @@ export class KitchenComponent {
   }
 
   async restoreRecipe(recipeId: string) {
-    await this.persistenceService.restoreRecipe(recipeId);
+    const generation = this.authService.sessionGeneration();
+    const accountId = this.authService.currentUser()?.id;
+    const outcome = await this.persistenceService.restoreRecipe(recipeId);
+    if (
+      !outcome.ok &&
+      !this.destroyed &&
+      generation === this.authService.sessionGeneration() &&
+      accountId === this.authService.currentUser()?.id
+    ) {
+      this.toast.show('Could not confirm the restore. Check your connection and try again.');
+    }
   }
 
   async permanentlyDeleteRecipe(recipeId: string) {

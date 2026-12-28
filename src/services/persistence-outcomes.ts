@@ -345,7 +345,7 @@ export function recipeWithServerIdentity(recipe: Recipe, body: unknown): Recipe 
 export type DeleteOutcome = { ok: true } | { ok: false; message: string };
 
 export const DELETE_SYNC_FAILURE =
-  "Couldn't delete this recipe. Check your connection and try again; it is still in your cookbook.";
+  'Could not confirm the deletion. Refresh your cookbook or try again.';
 export const DELETE_PUBLISHED_REFUSAL =
   'This recipe is published. Unpublish it before deleting it: deleting permanently retires its public page.';
 export const DELETE_CANONICAL_LOCK_REFUSAL =
