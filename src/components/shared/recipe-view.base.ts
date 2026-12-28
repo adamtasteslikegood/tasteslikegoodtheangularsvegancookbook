@@ -94,6 +94,7 @@ export abstract class RecipeViewBase {
     status: 'pending' | 'failed' | 'ready';
   } | null>(null);
   private publicationViewActive = false;
+  private publicationRefreshQueued = false;
   readonly publishing = computed(() => this.publicationWrite()?.pending ?? false);
   private readonly currentPublicationSync = computed(() => {
     const sync = this.publicationSync();
@@ -131,7 +132,7 @@ export abstract class RecipeViewBase {
     this.publicationSync.set(null);
   }
 
-  async refreshPublication(forToggle = false) {
+  async refreshPublication(forToggle = false): Promise<boolean | undefined> {
     const recipeId = this.recipeId();
     const accountId = this.publishAccountId();
     const write = this.publicationWrite();
@@ -139,7 +140,11 @@ export abstract class RecipeViewBase {
 
     const sessionGeneration = this.authService.sessionGeneration();
     const active = this.currentPublicationSync();
-    if (active?.forToggle && active.status === 'pending') return;
+    if (!forToggle && active?.forToggle && active.status === 'pending') {
+      this.publicationRefreshQueued = true;
+      return;
+    }
+    this.publicationRefreshQueued = false;
     const request = {
       recipeId,
       accountId,
@@ -160,6 +165,7 @@ export abstract class RecipeViewBase {
     )
       return;
 
+    if (this.publicationRefreshQueued) return this.refreshPublication(true);
     if (!publication) {
       this.unpublishCandidate.set(null);
       this.publicationSync.set({ ...request, status: 'failed' });

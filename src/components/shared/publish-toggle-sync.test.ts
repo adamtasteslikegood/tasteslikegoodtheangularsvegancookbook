@@ -99,6 +99,33 @@ const row = (data: Recipe, fields: Record<string, unknown> = {}) =>
 afterEach(() => vi.unstubAllGlobals());
 
 describe('publish toggle synchronization', () => {
+  it.each(['cancel', 'confirm'])(
+    'rechecks focus before using a pending result: %s',
+    async (action) => {
+      const initial = recipe({ is_public: true, slug: 'public-page' });
+      const { host, saveRecipe, saveRecipeDetailed } = setup(initial);
+      const check = deferred<Response>();
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(row(initial))
+        .mockReturnValueOnce(check.promise)
+        .mockResolvedValueOnce(row(initial, { is_public: false, slug: null }));
+      vi.stubGlobal('fetch', fetch);
+      await host.refreshPublication();
+      await host.togglePublic(host.recipe()!);
+      const pending = host.confirmUnpublish();
+      if (action === 'cancel') host.cancelUnpublish();
+      await host.refreshPublication();
+      await host.refreshPublication();
+      check.resolve(row(initial));
+      await pending;
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(host.recipe()?.is_public).toBe(false);
+      expect(saveRecipe).toHaveBeenLastCalledWith(expect.objectContaining({ is_public: false }));
+      expect(saveRecipeDetailed).not.toHaveBeenCalled();
+    }
+  );
+
   it('does not undo a refused publication in a replacement session', async () => {
     const { host, sessionGeneration, saveRecipeDetailed, saveRecipe, show } = setup();
     const save = deferred<{ ok: boolean }>();

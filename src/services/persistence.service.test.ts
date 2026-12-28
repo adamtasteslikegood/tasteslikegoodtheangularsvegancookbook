@@ -14,7 +14,7 @@ import { upsertSavedRecipe } from './user-library.store';
 describe('recipe save responses', () => {
   const recipe = { id: 'r1', slug: 'bread', is_public: false, personalNotes: 'first' } as Recipe;
 
-  function setup() {
+  function setup(nextReply = Response.json({ slug: 'new' })) {
     let user = { id: 'owner', savedRecipes: [recipe] } as User;
     let generation = 0;
     let respond!: (res: Response) => void;
@@ -26,11 +26,8 @@ describe('recipe save responses', () => {
     };
     const service = Object.assign(Object.create(PersistenceService.prototype), {
       auth,
-      latestRecipeSave: new Map(),
-      _fetch: vi
-        .fn()
-        .mockReturnValueOnce(reply)
-        .mockResolvedValue(Response.json({ slug: 'new' })),
+      recipeSaves: new Map(),
+      _fetch: vi.fn().mockReturnValueOnce(reply).mockResolvedValue(nextReply),
     }) as PersistenceService;
     const save = service.saveRecipeDetailed(recipe);
     return {
@@ -71,6 +68,13 @@ describe('recipe save responses', () => {
     const { service, finish } = setup();
     await service.saveRecipeDetailed({ ...recipe, personalNotes: 'later' });
     expect(await finish()).toEqual([{ ...recipe, slug: 'new', personalNotes: 'later' }]);
+  });
+
+  it('retains the last successful identity and local edits when the newer save fails', async () => {
+    const { service, finish } = setup(new Response(null, { status: 500 }));
+    const result = await service.saveRecipeDetailed({ ...recipe, personalNotes: 'later' });
+    expect(result.ok).toBe(false);
+    expect(await finish()).toEqual([{ ...recipe, slug: undefined, personalNotes: 'later' }]);
   });
 });
 

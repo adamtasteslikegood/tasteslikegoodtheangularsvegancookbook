@@ -69,7 +69,10 @@ export class PersistenceService {
   /** Prevents duplicate API loads for the same session. */
   private _apiSynced = false;
   private readonly auth = inject(AuthService);
-  private readonly latestRecipeSave = new Map<string, symbol>();
+  private readonly recipeSaves = new Map<
+    string,
+    { issued: number; pending: number; applied: number }
+  >();
 
   /**
    * KAN-139 — publish state is server-owned, so the publish toggle renders
@@ -628,8 +631,10 @@ export class PersistenceService {
   private async _apiSaveRecipe(recipe: Recipe): Promise<SaveOutcome> {
     const accountId = this.auth.currentUser()?.id;
     const generation = this.auth.sessionGeneration();
-    const save = Symbol();
-    this.latestRecipeSave.set(recipe.id, save);
+    const saves = this.recipeSaves.get(recipe.id) ?? { issued: 0, pending: 0, applied: 0 };
+    const sequence = ++saves.issued;
+    saves.pending++;
+    this.recipeSaves.set(recipe.id, saves);
     try {
       const res = await this._fetch('/api/recipes', {
         method: 'POST',
@@ -652,10 +657,8 @@ export class PersistenceService {
       // this recipe must re-read it from auth state after the sync resolves.
       try {
         const body = await res.json();
-        if (
-          this.latestRecipeSave.get(recipe.id) === save &&
-          this.isSameSession(accountId, generation)
-        ) {
+        if (sequence > saves.applied && this.isSameSession(accountId, generation)) {
+          saves.applied = sequence;
           const local = this.auth.currentUser()?.savedRecipes.find((r) => r.id === recipe.id);
           if (local) {
             const syncedRecipe = recipeWithServerIdentity(local, body);
@@ -670,7 +673,7 @@ export class PersistenceService {
       console.warn('[PersistenceService] apiSaveRecipe failed:', err);
       return { ok: false, refusal: 'sync' };
     } finally {
-      if (this.latestRecipeSave.get(recipe.id) === save) this.latestRecipeSave.delete(recipe.id);
+      if (--saves.pending === 0) this.recipeSaves.delete(recipe.id);
     }
   }
 
