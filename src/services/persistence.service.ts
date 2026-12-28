@@ -69,10 +69,7 @@ export class PersistenceService {
   /** Prevents duplicate API loads for the same session. */
   private _apiSynced = false;
   private readonly auth = inject(AuthService);
-  private readonly recipeSaves = new Map<
-    string,
-    { issued: number; pending: number; applied: number }
-  >();
+  private readonly recipeSaves = new Map<string, Promise<SaveOutcome>>();
 
   /**
    * KAN-139 — publish state is server-owned, so the publish toggle renders
@@ -631,10 +628,24 @@ export class PersistenceService {
   private async _apiSaveRecipe(recipe: Recipe): Promise<SaveOutcome> {
     const accountId = this.auth.currentUser()?.id;
     const generation = this.auth.sessionGeneration();
-    const saves = this.recipeSaves.get(recipe.id) ?? { issued: 0, pending: 0, applied: 0 };
-    const sequence = ++saves.issued;
-    saves.pending++;
-    this.recipeSaves.set(recipe.id, saves);
+    const key = JSON.stringify([accountId, generation, recipe.id]);
+    const previous = this.recipeSaves.get(key);
+    const send = () => this.postRecipe(recipe, accountId, generation);
+    const current = previous ? previous.then(send) : send();
+    this.recipeSaves.set(key, current);
+    try {
+      return await current;
+    } finally {
+      if (this.recipeSaves.get(key) === current) this.recipeSaves.delete(key);
+    }
+  }
+
+  private async postRecipe(
+    recipe: Recipe,
+    accountId: string | undefined,
+    generation: number
+  ): Promise<SaveOutcome> {
+    if (!this.isSameSession(accountId, generation)) return { ok: false, noSession: true };
     try {
       const res = await this._fetch('/api/recipes', {
         method: 'POST',
@@ -657,8 +668,7 @@ export class PersistenceService {
       // this recipe must re-read it from auth state after the sync resolves.
       try {
         const body = await res.json();
-        if (sequence > saves.applied && this.isSameSession(accountId, generation)) {
-          saves.applied = sequence;
+        if (this.isSameSession(accountId, generation)) {
           const local = this.auth.currentUser()?.savedRecipes.find((r) => r.id === recipe.id);
           if (local) {
             const syncedRecipe = recipeWithServerIdentity(local, body);
@@ -672,8 +682,6 @@ export class PersistenceService {
     } catch (err) {
       console.warn('[PersistenceService] apiSaveRecipe failed:', err);
       return { ok: false, refusal: 'sync' };
-    } finally {
-      if (--saves.pending === 0) this.recipeSaves.delete(recipe.id);
     }
   }
 

@@ -65,16 +65,105 @@ describe('recipe save responses', () => {
   });
 
   it('does not undo a newer completed save when an older one finishes', async () => {
-    const { service, finish } = setup();
-    await service.saveRecipeDetailed({ ...recipe, personalNotes: 'later' });
-    expect(await finish()).toEqual([{ ...recipe, slug: 'new', personalNotes: 'later' }]);
+    const { service, auth, finish } = setup();
+    const newer = service.saveRecipeDetailed({ ...recipe, personalNotes: 'later' });
+    await finish();
+    expect((await newer).ok).toBe(true);
+    expect(auth.currentUser().savedRecipes).toEqual([
+      { ...recipe, slug: 'new', personalNotes: 'later' },
+    ]);
   });
 
   it('retains the last successful identity and local edits when the newer save fails', async () => {
-    const { service, finish } = setup(new Response(null, { status: 500 }));
-    const result = await service.saveRecipeDetailed({ ...recipe, personalNotes: 'later' });
-    expect(result.ok).toBe(false);
-    expect(await finish()).toEqual([{ ...recipe, slug: undefined, personalNotes: 'later' }]);
+    const { service, auth, finish } = setup(new Response(null, { status: 500 }));
+    const newer = service.saveRecipeDetailed({ ...recipe, personalNotes: 'later' });
+    await finish();
+    expect((await newer).ok).toBe(false);
+    expect(auth.currentUser().savedRecipes).toEqual([
+      { ...recipe, slug: undefined, personalNotes: 'later' },
+    ]);
+  });
+
+  function delayedPost(fail = false) {
+    const published = { ...recipe, is_public: true };
+    let user = { id: 'owner', savedRecipes: [published] } as User;
+    let generation = 0;
+    let release!: () => void;
+    const delay = new Promise<void>((done) => (release = done));
+    const stored = new Map<string, Recipe>();
+    const post = vi.fn(async (_url: string, init: RequestInit) => {
+      const row = JSON.parse(init.body as string) as Recipe;
+      if (row.personalNotes === 'pending') {
+        await delay;
+        if (fail) throw new Error('offline');
+      }
+      stored.set(row.id, row);
+      return Response.json(row);
+    });
+    const service = Object.assign(Object.create(PersistenceService.prototype), {
+      auth: {
+        currentUser: () => user,
+        sessionGeneration: () => generation,
+        saveRecipe: (row: Recipe) => (user = upsertSavedRecipe(user, row)),
+      },
+      recipeSaves: new Map(),
+      _fetch: post,
+    }) as PersistenceService;
+    const notes = service.saveRecipeDetailed({ ...published, personalNotes: 'pending' });
+    const unpublish = service.saveRecipeDetailed({
+      ...published,
+      is_public: false,
+      personalNotes: 'latest',
+    });
+    return {
+      release,
+      post,
+      service,
+      stored,
+      notes,
+      unpublish,
+      current: () => user,
+      switchTo(id: string) {
+        generation++;
+        user = { ...user, id, savedRecipes: [] };
+      },
+    };
+  }
+
+  it('keeps a confirmed unpublish last on the server and in the library', async () => {
+    const { release, notes, unpublish, stored, current, post } = delayedPost();
+    expect(post).toHaveBeenCalledTimes(1);
+    release();
+    await Promise.all([notes, unpublish]);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(stored.get(recipe.id)).toMatchObject({ is_public: false, personalNotes: 'latest' });
+    expect(current().savedRecipes[0]).toEqual(stored.get(recipe.id));
+  });
+
+  it('continues to unpublish after an earlier save rejects', async () => {
+    const { release, notes, unpublish, stored, current } = delayedPost(true);
+    release();
+    expect((await notes).ok).toBe(false);
+    expect((await unpublish).ok).toBe(true);
+    expect(stored.get(recipe.id)?.is_public).toBe(false);
+    expect(current().savedRecipes[0]).toEqual(stored.get(recipe.id));
+  });
+
+  it.each(['other', 'owner'])('does not send a queued save in a new session for %s', async (id) => {
+    const { release, notes, unpublish, post, current, switchTo } = delayedPost();
+    switchTo(id);
+    release();
+    await Promise.all([notes, unpublish]);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(current().savedRecipes).toEqual([]);
+  });
+
+  it('does not delay saves for another recipe', async () => {
+    const { release, notes, unpublish, service, stored } = delayedPost();
+    await service.saveRecipeDetailed({ ...recipe, id: 'r2' });
+    expect(stored.has('r2')).toBe(true);
+    release();
+    await Promise.all([notes, unpublish]);
   });
 });
 
