@@ -204,6 +204,7 @@ env \
   GCP_PROJECT_ID="${PROJECT_ID}" \
   PUBSUB_AUTH_OPTIONAL=1 \
   GOOGLE_API_KEY="${GOOGLE_API_KEY}" \
+  GEMINI_IMAGE_MODEL="${GEMINI_IMAGE_MODEL:-gemini-nano-banana-3}" \
   PORT="${FLASK_PORT}" \
   ${DATABASE_URL:+DATABASE_URL="${DATABASE_URL}"} \
   uv run python app.py

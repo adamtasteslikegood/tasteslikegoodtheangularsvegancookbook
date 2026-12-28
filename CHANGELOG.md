@@ -6,6 +6,73 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.8.9] - 2026-12-28
+
+Backend `main` is pinned at `afeccaeec27112d3705e5f618ed21749fac5864c`.
+
+### Added
+
+- Published recipes get a stored cuisine from a closed list, or `none` when
+  no single cuisine fits. The metadata engine queues the decision when a
+  recipe is published or its page is read. A cuisine tag decides without a
+  model call; otherwise it asks the model one short question, and asks again
+  later when the answer is not on the list. A decision stored on a metadata
+  version is not overwritten.
+  The Recipe JSON-LD reads `recipeCuisine` from the stored value and uses the
+  cuisine tags until a decision exists. This change does not rebuild existing
+  titles or descriptions. `scripts/recipe_cuisine_report.py` lists recipes
+  still undecided (KAN-423).
+
+### Changed
+
+- More tags count as a cuisine: regional names such as Lebanese, Tuscan and
+  Jamaican, and the "-inspired" and "style" forms of each cuisine tag. These
+  tags fill `recipeCuisine` and are left out of the JSON-LD `keywords`, even
+  before a stored decision exists (KAN-423).
+- Three additive database migrations: `a7c3e9d1b5f2` adds
+  `recipe_metadata.cuisine`, `b4d8f2a6c1e3` adds the `recipe_nutrition`
+  table, and `88335b165c0a` adds `recipe_write_revision`. After a deletion
+  the last table keeps a revision marker, not the recipe contents
+  (KAN-423, KAN-424, KAN-334).
+- Recipe nutrition is off in production. Publishing or viewing a recipe
+  does not calculate nutrition, and neither the page nor its Recipe JSON-LD
+  shows nutrition figures. Staging enables the preview; local development
+  can opt in with `RECIPE_NUTRITION_ENABLED=true` (KAN-424).
+- Staging and local development use Nano Banana 3 for hero images by
+  default. Production stays on Nano Banana 2.1 (KAN-581).
+- Cookbook dependencies: Angular 22.3.4 with `@angular/build` and
+  `@angular/cli` 22.3.2, dd-trace 6.32.0, ioredis 6.2.0, express-rate-limit
+  8.7.6, google-auth-library 11.4.1, Secret Manager 8.1.1,
+  `@datadog/browser-rum-slim` 7.22.0, Vite 8.4.5, Vitest and
+  `@vitest/coverage-v8` 5.1.2, `@types/node` 26.6.12, globals 17.15.1,
+  postcss-selector-parser 7.2.1, domutils 4.1.2, and the lint group (ESLint
+  10.17.0, `@typescript-eslint/eslint-plugin` and parser 8.77.0,
+  eslint-config-prettier 10.2.0 and Prettier 3.10.3).
+- Build and CI dependencies: the Backend uv export image 0.14.0, the CodeQL
+  action v4.39.7 in Backend, and the cookbook's GitHub Actions group.
+
+### Fixed
+
+- The publish switch checks the recipe's state on the server when the recipe
+  opens, when the tab regains focus and before it acts. If another tab or
+  device changed the state, the switch shows the server's state, tells the
+  user, and drops the stale action instead of sending the opposite one. A
+  failed check keeps the last known state and offers Retry (KAN-334).
+- If a connection drops during a save or deletion, the server can confirm
+  what happened and reject a delayed request before it undoes a newer edit.
+  Saving notes no longer repeats a failed publish. Only an explicit restore
+  can bring back a deleted recipe (KAN-334).
+- If your session expires and you restore a recipe before signing back in,
+  the recipe stays private and you can still edit or delete it after sign-in.
+  An ordinary save from the expired session cannot undo a deletion (KAN-334).
+- A manually written recipe that still carries an old `sourceSlug` gets the
+  explanation for manual recipes, not the one for saved copies (KAN-334).
+- The production build's final Valkey health step runs on a Python image
+  pinned by digest, which has both `curl` and `python3`. The v0.8.8 build
+  failed at that step after both services had deployed (KAN-575).
+- The GBrain maintenance cron waits for a cold-booting sprite before it sends
+  the run, instead of failing after 30 seconds.
+
 ## [0.8.8] - 2026-12-14
 
 Backend `main` is pinned at `a44089518de2522508e3ce20f5dc58c627e4770f`.

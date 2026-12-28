@@ -113,7 +113,7 @@ cd Backend
 uv sync              # Install deps via uv (preferred over pip)
 cp .env.example .env
 ./init_database.sh   # Initialize DB + run migrations
-python app.py        # Flask dev server on :5000
+GEMINI_IMAGE_MODEL="${GEMINI_IMAGE_MODEL:-gemini-nano-banana-3}" python app.py  # Flask dev server on :5000
 pytest               # Run all tests
 pytest tests/test_normalization.py::TestNormalization::test_normalize_unit  # Single test
 ```
@@ -235,7 +235,7 @@ npm run pm:daemon:status     # check if daemon is alive
 ## Non-obvious patterns
 
 - **Rate limiter** uses Valkey for distributed state. GH #163/#162 are FIXED (2026-04-15).
-- **AI model names** — API entries carry `models/` prefix; `Backend/config.py` uses bare IDs. Both forms in active use. The model choice itself is **settled**: `gemini-3.8-flash` (text; moved from `gemini-3.7-flash` on 2026-09-28, KAN-282) and `gemini-nano-banana-2.1` (images, Nano Banana 2.1; moved from `gemini-3-pro-image` on 2026-10-28, KAN-487: Nano Banana 2 won a side-by-side test on staging, and 2.1 is its stable successor) — both GA, both verified on the live API surface, and pinned in `cloudbuild.yaml`. Since v0.5.0 the pinned Backend (`d43b58f`, via Backend #323) defaults `Backend/config.py` to the same pair, so the pins are belt-and-braces rather than load-bearing: an unset env var no longer yields an older model. Keep the pins and the defaults moving together. There is no GA Gemini 3.x _Pro_ text model, so `gemini-3.1-pro-preview` is not an alternative: it is a preview model, and preview-model retirement is what took production down when Imagen 4.0 was withdrawn. Do not propose reverting either.
+- **AI model names** — API entries carry `models/` prefix; `Backend/config.py` uses bare IDs. Both forms in active use. The model choice itself is **settled**: `gemini-3.8-flash` (text; moved from `gemini-3.7-flash` on 2026-09-28, KAN-282) and `gemini-nano-banana-2.1` (images, Nano Banana 2.1; moved from `gemini-3-pro-image` on 2026-10-28, KAN-487: Nano Banana 2 won a side-by-side test on staging, and 2.1 is its stable successor) — both GA, both verified on the live API surface, and pinned in `cloudbuild.yaml`. Since v0.5.0 the pinned Backend (`d43b58f`, via Backend #323) defaults `Backend/config.py` to the same pair, so the pins are belt-and-braces rather than load-bearing: an unset env var no longer yields an older model. KAN-581 stages `gemini-nano-banana-3` for dev and staging only. Keep production pins and the production fallback on 2.1 until promotion. There is no GA Gemini 3.x _Pro_ text model, so `gemini-3.1-pro-preview` is not an alternative: it is a preview model, and preview-model retirement is what took production down when Imagen 4.0 was withdrawn. Do not propose reverting either.
 - **Backend submodule** — remote: `adamtasteslikegood/tasteslikegood.com`, tracked branch `dev`. Always check for open Backend PRs and unsynced commits before backend work or releases.
 - **gbrain and Backend** — Backend indexed as separate source `gstack-code-backend`; queries need `--source gstack-code-backend` or they silently miss. Never run `/sync-gbrain` from inside `Backend/`.
 - **TypeScript pinned exactly** (`6.0.3`) — Angular 22 needs TS >=6.0 <6.1. Bump TS + all `@angular/*` + `@angular-eslint/*` together.
@@ -259,23 +259,23 @@ An `@path` entry is loaded into every session, so only the release runbook is im
 
 ## gstack
 
-Use the `/browse` skill from gstack for **all web browsing**. Never use `mcp__claude-in-chrome__*` tools directly.
+In Claude Code, use gstack’s `/browse` skill for web browsing rather than calling `mcp__claude-in-chrome__*` tools directly. Capy and other harnesses follow [AGENTS.md](./AGENTS.md#skill-loading-by-harness).
 
-**Team setup:** gstack is not vendored into this repo (the `skills` and `.gstack/` `.gitignore` entries keep agent skills out of git). To get the skills below, run `./scripts/install-gstack.sh` once — it clones gstack into `~/.claude/skills/gstack` and registers the skills. Re-running it updates an existing install. Requires [bun](https://bun.sh) and `git`.
+**Local Claude Code setup:** gstack is not vendored into this repo (the `skills` and `.gstack/` `.gitignore` entries keep agent skills out of git). To get the skills below, run `./scripts/install-gstack.sh --pack full` once — it clones gstack into `~/.claude/skills/gstack` and registers the skills. Since gstack v1.106.4.0 a bare setup on a new install links only the core skills; `--pack full` adds the opt-in skills. Re-running it updates an existing install. Requires [bun](https://bun.sh) and `git`.
 
-Available gstack skills:
+Common gstack skills (see the installed gstack router for the full list):
 
-| Skill                  | Skill                    | Skill               | Skill                 |
-| ---------------------- | ------------------------ | ------------------- | --------------------- |
-| `/office-hours`        | `/plan-ceo-review`       | `/plan-eng-review`  | `/plan-design-review` |
-| `/design-consultation` | `/design-shotgun`        | `/design-html`      | `/review`             |
-| `/ship`                | `/land-and-deploy`       | `/canary`           | `/benchmark`          |
-| `/browse`              | `/connect-chrome`        | `/qa`               | `/qa-only`            |
-| `/design-review`       | `/setup-browser-cookies` | `/setup-deploy`     | `/setup-gbrain`       |
-| `/retro`               | `/investigate`           | `/document-release` | `/document-generate`  |
-| `/codex`               | `/cso`                   | `/autoplan`         | `/plan-devex-review`  |
-| `/devex-review`        | `/careful`               | `/freeze`           | `/guard`              |
-| `/unfreeze`            | `/gstack-upgrade`        | `/learn`            |                       |
+| Skill                    | Skill                | Skill                | Skill                 |
+| ------------------------ | -------------------- | -------------------- | --------------------- |
+| `/office-hours`          | `/plan-ceo-review`   | `/plan-eng-review`   | `/plan-design-review` |
+| `/design-consultation`   | `/design-shotgun`    | `/design-html`       | `/review`             |
+| `/gstack-ship`           | `/land-and-deploy`   | `/canary`            | `/benchmark`          |
+| `/browse`                | `/connect-chrome`    | `/setup-deploy`      | `/setup-gbrain`       |
+| `/setup-browser-cookies` |                      |                      |                       |
+| `/retro`                 | `/document-release`  | `/document-generate` | `/codex`              |
+| `/autoplan`              | `/plan-devex-review` | `/devex-review`      | `/careful`            |
+| `/freeze`                | `/guard`             | `/unfreeze`          | `/gstack-upgrade`     |
+| `/learn`                 | `/context-save`      | `/context-restore`   | `/health`             |
 
 ## Skill routing
 
@@ -286,16 +286,16 @@ The skill has specialized workflows that produce better results than ad-hoc answ
 Key routing rules:
 
 - Product ideas, "is this worth building", brainstorming → invoke office-hours
-- Bugs, errors, "why is this broken", 500 errors → invoke investigate
-- Ship, deploy, push, create PR → invoke ship
-- QA, test the site, find bugs → invoke qa
-- Code review, check my diff → invoke review
+- Prepare, push, or open an ordinary PR → follow [the PR lifecycle](docs/agents/PR_LIFECYCLE.md) directly. This is an exception to the skill-invocation rule above: do not invoke `/gstack-ship` for ordinary PRs. Version bumps and deployment belong to the release train.
+- QA or testing a running app → test the requested surface like a user and report observed behavior before fixing anything
+- Code review, check my diff → invoke review; TASA PRs still require the project’s independent review process
 - Update docs after shipping → invoke document-release
 - Weekly retro → invoke retro
 - Design system, brand → invoke design-consultation
-- Visual audit, design polish → invoke design-review
+- Visual audit or design polish → inspect the live UI at desktop and phone widths; when fixes are requested, show before and after screenshots
 - Architecture review → invoke plan-eng-review
-- Save progress, checkpoint, resume → invoke checkpoint
+- Save progress, checkpoint → invoke context-save
+- Resume, restore saved context → invoke context-restore
 - Code quality, health check → invoke health
 
 ## Behavioral Guidelines

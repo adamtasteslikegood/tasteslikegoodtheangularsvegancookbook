@@ -1,6 +1,6 @@
-import { computed, inject, signal } from '@angular/core';
+import { Directive, Injector, computed, effect, inject, signal, untracked } from '@angular/core';
 import { AuthService } from '../../services/auth.service';
-import { PersistenceService } from '../../services/persistence.service';
+import { PersistenceService, PUBLICATION_CHANGE } from '../../services/persistence.service';
 import { GeminiService } from '../../services/gemini.service';
 import { RecipeStateService } from '../../services/recipe-state.service';
 import { ToastService } from '../../services/toast.service';
@@ -12,7 +12,7 @@ import {
   publishToggleKind,
 } from '../../utils/public-link';
 import { slugFromTitle } from '../../utils/slug';
-import { adoptImagePipelineFields } from '../../utils/recipe-row';
+import { adoptImagePipelineFields, withoutLegacySelfSource } from '../../utils/recipe-row';
 import type { Recipe } from '../../recipe.types';
 import {
   NOT_GENERATED_PUBLISH_REFUSAL,
@@ -44,10 +44,9 @@ export { NOT_GENERATED_PUBLISH_REFUSAL, PublishSyncError, publishFailureMessage 
  * The components keep whatever is genuinely theirs: prompt/generation state on
  * the generator, routing and the cold deep-link fetch on recipe-detail.
  *
- * Uses `inject()` in field initialisers rather than constructor parameters, so
- * subclasses need no constructor boilerplate and no Angular decorator is
- * required here.
+ * The base directive supplies the window-focus listener to both views.
  */
+@Directive({ host: { '(window:focus)': 'refreshPublication()' } })
 export abstract class RecipeViewBase {
   readonly authService = inject(AuthService);
   protected readonly persistenceService = inject(PersistenceService);
@@ -75,6 +74,147 @@ export abstract class RecipeViewBase {
     const user = this.authService.currentUser();
     return !!user && user.isGuest === false;
   });
+
+  private readonly recipeId = computed(() => this.recipe()?.id);
+  private readonly injector = inject(Injector);
+  private readonly publishAccountId = computed(() => {
+    const user = this.authService.currentUser();
+    return user && !user.isGuest && !this.authService.authLoading() ? user.id : undefined;
+  });
+  private readonly publicationWrite = computed(() => {
+    const id = this.recipeId();
+    return id ? this.recipeState.publicationWrite(id) : undefined;
+  });
+  private readonly publicationSync = signal<{
+    recipeId: string;
+    accountId: string;
+    sessionGeneration: number;
+    write: ReturnType<RecipeStateService['publicationWrite']>;
+    forToggle: boolean;
+    status: 'pending' | 'failed' | 'ready';
+  } | null>(null);
+  private publicationViewActive = false;
+  private publicationRefreshQueued = false;
+  readonly publishing = computed(() => this.publicationWrite()?.pending ?? false);
+  private readonly currentPublicationSync = computed(() => {
+    const sync = this.publicationSync();
+    return sync &&
+      sync.recipeId === this.recipeId() &&
+      sync.accountId === this.publishAccountId() &&
+      sync.sessionGeneration === this.authService.sessionGeneration() &&
+      sync.write === this.publicationWrite()
+      ? sync
+      : null;
+  });
+  readonly publicationStatus = computed(() => this.currentPublicationSync()?.status ?? 'pending');
+
+  ngOnInit() {
+    this.publicationViewActive = true;
+    effect(
+      () => {
+        this.recipeId();
+        this.publishAccountId();
+        this.authService.sessionGeneration();
+        this.publicationWrite();
+        untracked(() => {
+          this.unpublishCandidate.set(null);
+          this.publicationSync.set(null);
+          void this.refreshPublication();
+        });
+      },
+      { injector: this.injector }
+    );
+  }
+
+  ngOnDestroy() {
+    this.publicationViewActive = false;
+    this.unpublishCandidate.set(null);
+    this.publicationSync.set(null);
+  }
+
+  async refreshPublication(forToggle = false): Promise<boolean | undefined> {
+    const recipeId = this.recipeId();
+    const accountId = this.publishAccountId();
+    const write = this.publicationWrite();
+    if (!recipeId || !accountId || write?.pending) return;
+
+    const sessionGeneration = this.authService.sessionGeneration();
+    const active = this.currentPublicationSync();
+    if (!forToggle && active?.forToggle && active.status === 'pending') {
+      this.publicationRefreshQueued = true;
+      return;
+    }
+    this.publicationRefreshQueued = false;
+    const request = {
+      recipeId,
+      accountId,
+      sessionGeneration,
+      write,
+      forToggle,
+      status: 'pending',
+    } as const;
+    this.publicationSync.set(request);
+    const publication = await this.persistenceService.readRecipePublication(recipeId);
+    const current = this.recipe();
+    if (
+      this.publicationSync() !== request ||
+      current?.id !== recipeId ||
+      this.publishAccountId() !== accountId ||
+      this.authService.sessionGeneration() !== sessionGeneration ||
+      this.publicationWrite() !== write
+    )
+      return;
+
+    if (this.publicationRefreshQueued) return this.refreshPublication(true);
+    if (!publication) {
+      this.unpublishCandidate.set(null);
+      this.publicationSync.set({ ...request, status: 'failed' });
+      return;
+    }
+
+    if (
+      (current.is_public === true) !== publication.is_public ||
+      current.slug !== publication.slug
+    ) {
+      this.unpublishCandidate.set(null);
+      this.toastService.show('Publication status changed on the server.');
+    }
+    const fields = withoutLegacySelfSource(current.slug, publication);
+    this.recipe.set({ ...current, ...fields });
+    const saved = this.authService.currentUser()?.savedRecipes.find((r) => r.id === recipeId);
+    if (saved)
+      this.authService.saveRecipe({ ...saved, ...withoutLegacySelfSource(saved.slug, fields) });
+    this.publicationSync.set({ ...request, status: 'ready' });
+    return true;
+  }
+
+  async requestPublishToggle(renderedRecipe: Recipe, confirmed = false) {
+    if (this.publicationStatus() !== 'ready' || this.publishing()) return;
+    if (!(await this.refreshPublication(true))) return;
+    const current = this.recipe();
+    if (
+      this.publicationStatus() !== 'ready' ||
+      !current ||
+      current.id !== renderedRecipe.id ||
+      current.is_public !== renderedRecipe.is_public ||
+      current.slug !== renderedRecipe.slug
+    )
+      return;
+    if (confirmed && this.unpublishCandidate() !== renderedRecipe) return;
+    if (confirmed) this.unpublishCandidate.set(null);
+    await this.togglePublic(current, confirmed);
+  }
+
+  publicationNotice(recipe: Recipe): string {
+    const kind = publishToggleKind(recipe);
+    if (kind === 'manual' && recipe.origin === 'manual') {
+      return 'This recipe was entered manually. Only recipes generated here can have a public page.';
+    }
+    if (kind === 'source') {
+      return 'Saved from a public recipe — this copy stays private to your personal cookbook.';
+    }
+    return kind === 'manual' ? NOT_GENERATED_PUBLISH_REFUSAL : '';
+  }
 
   scaledIngredients = computed(() =>
     scaleRecipeIngredients(this.recipe(), this.servingsMultiplier())
@@ -228,6 +368,10 @@ export abstract class RecipeViewBase {
     const updatedRecipe = applyPersonalNotesEdit(r, this.editedNotes());
     this.recipe.set(updatedRecipe);
     const outcome = await this.persistenceService.saveRecipeDetailed(updatedRecipe);
+    if (outcome.unconfirmed) {
+      this.toastService.show('Could not confirm your notes were saved. Copy them before leaving.');
+      return;
+    }
     this.isEditingNotes.set(false);
     if (!outcome.ok) {
       this.toastService.show(notesSaveFailureMessage(outcome.refusal));
@@ -245,9 +389,14 @@ export abstract class RecipeViewBase {
   readonly unpublishCandidate = signal<Recipe | null>(null);
 
   async confirmUnpublish() {
-    const recipe = this.unpublishCandidate();
-    this.unpublishCandidate.set(null);
-    if (recipe) await this.togglePublic(recipe, true);
+    const candidate = this.unpublishCandidate();
+    if (!candidate) return;
+    if (this.publicationViewActive || this.publicationSync()) {
+      await this.requestPublishToggle(candidate, true);
+    } else {
+      this.unpublishCandidate.set(null);
+      await this.togglePublic(candidate, true);
+    }
   }
 
   cancelUnpublish() {
@@ -271,7 +420,11 @@ export abstract class RecipeViewBase {
     // GH #3255 (KAN-143): say why rather than no-op. The template used to hide
     // the reason in a `title` on a `disabled` button — unreachable by keyboard
     // and unreliable on hover — so an unavailable toggle just sat there.
-    if (recipe.is_canonical || this.publishTogglePending()) {
+    if (
+      recipe.is_canonical ||
+      this.publishTogglePending() ||
+      this.recipeState.publicationWrite(recipe.id)?.pending
+    ) {
       this.toastService.show(this.publishToggleTitle(recipe));
       return;
     }
@@ -302,13 +455,25 @@ export abstract class RecipeViewBase {
     // -N suffix), so no client-side guess: the View link appears once the
     // sync merges the server's answer back.
     const updated: Recipe = { ...recipe, is_public: nextState };
+    const accountId = this.authService.currentUser()?.id;
+    const generation = this.authService.sessionGeneration?.();
+    const sameSession = () =>
+      this.authService.currentUser()?.id === accountId &&
+      this.authService.sessionGeneration?.() === generation;
+    this.recipeState.setPublicationWritePending(recipe.id, true);
     if (this.recipe()?.id === recipe.id) {
       this.recipe.set(updated);
     }
 
+    let unconfirmed = false;
     try {
-      const outcome = await this.persistenceService.saveRecipeDetailed(updated);
-      if (!outcome.ok) {
+      const outcome = await this.persistenceService.saveRecipeDetailed({
+        ...updated,
+        [PUBLICATION_CHANGE]: true,
+      });
+      if (!sameSession()) return;
+      unconfirmed = !!outcome.unconfirmed;
+      if (!outcome.ok || outcome.noSession) {
         throw new PublishSyncError(outcome.refusal ?? 'sync');
       }
       // Adopt the server-authoritative row (slug included) into the viewed
@@ -317,20 +482,25 @@ export abstract class RecipeViewBase {
       if (fresh && this.recipe()?.id === recipe.id) {
         this.recipe.set(fresh);
       }
-      if (!nextState) {
-        this.toastService.show(unpublishSuccessMessage(recipe.slug));
+      if (!nextState && fresh?.is_public !== true) {
+        this.toastService.show(unpublishSuccessMessage(fresh?.slug ?? recipe.slug));
       }
     } catch (err) {
+      if (!sameSession()) return;
       console.error('Failed to toggle public state:', err);
-      this.authService.saveRecipe(recipe);
-      if (this.recipe()?.id === recipe.id) {
-        this.recipe.set(recipe);
-      }
+      const saved = this.authService.currentUser()?.savedRecipes.find((r) => r.id === recipe.id);
+      if (saved) this.authService.saveRecipe({ ...saved, is_public: recipe.is_public });
+      const viewed = this.recipe();
+      if (viewed?.id === recipe.id) this.recipe.set({ ...viewed, is_public: recipe.is_public });
       // KAN-104 (#3146): the revert already worked; without a message the
       // user just sees the switch snap back with no explanation.
       this.toastService.show(
-        publishFailureMessage(err instanceof PublishSyncError ? err.refusal : 'sync', nextState)
+        unconfirmed
+          ? 'Publication status is unknown. Check again when syncing finishes.'
+          : publishFailureMessage(err instanceof PublishSyncError ? err.refusal : 'sync', nextState)
       );
+    } finally {
+      this.recipeState.setPublicationWritePending(recipe.id, false);
     }
   }
 
@@ -343,10 +513,20 @@ export abstract class RecipeViewBase {
   readonly instructionText = formatInstructionText;
 
   publishTogglePending(): boolean {
-    return this.persistenceService.publishStateSync() === 'pending';
+    return (
+      this.publishing() ||
+      (this.publicationViewActive || this.publicationSync()
+        ? this.publicationStatus() !== 'ready'
+        : this.persistenceService.publishStateSync() === 'pending')
+    );
   }
 
   publishToggleTitle(recipe: Recipe): string {
+    if (this.publicationSync() && this.publicationStatus() === 'failed') {
+      return 'Could not verify publication status';
+    }
+    if (this.publicationSync() && this.publishTogglePending())
+      return 'Checking publication status…';
     return publishToggleTitleFor(recipe, this.publishTogglePending());
   }
 

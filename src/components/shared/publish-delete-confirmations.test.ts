@@ -30,6 +30,7 @@ import {
 } from '../kitchen/kitchen.component';
 import { hasEverBeenPublished, recipeFromRow, type RecipeRow } from '../../utils/recipe-row';
 import type { Recipe } from '../../recipe.types';
+import { fenceResponse } from '../../services/recipe-write.test-helpers';
 import { DialogFocusDirective } from './dialog-focus.directive';
 
 const recipe = (over: Partial<Recipe> = {}): Recipe =>
@@ -96,7 +97,7 @@ describe('PersistenceService.deleteRecipe ordering', () => {
     };
     const self = Object.assign(Object.create(PersistenceService.prototype), {
       auth,
-      _fetch: vi.fn(fetchImpl),
+      _fetch: vi.fn(fetchImpl).mockResolvedValueOnce(fenceResponse(recipe())),
     });
     const call = PersistenceService.prototype.deleteRecipe.call(
       self as unknown as PersistenceService,
@@ -122,7 +123,12 @@ describe('PersistenceService.deleteRecipe ordering', () => {
   it('moves the recipe to the recycle bin only after the server deleted it', async () => {
     const { auth, self, call } = run(async () => res(200, {}));
     expect(await call).toEqual({ ok: true });
-    expect(self._fetch).toHaveBeenCalledWith('/api/recipes/r1', { method: 'DELETE' });
+    expect(self._fetch).toHaveBeenCalledWith('/api/recipes/r1/write', {
+      method: 'DELETE',
+      redirect: 'error',
+      signal: expect.any(AbortSignal),
+      headers: { 'X-Recipe-Revision': expect.any(String) },
+    });
     expect(auth.deleteRecipe).toHaveBeenCalledWith('r1');
   });
 });
@@ -301,7 +307,9 @@ describe('dialog templates', () => {
   it('keeps Unpublish disabled until the checkbox is ticked', () => {
     const src = read('./unpublish-confirm.component.ts');
     expect(src).toContain('Unpublish this recipe anyway');
-    expect(src).toMatch(/\(click\)="confirmed\.emit\(\)"\s+\[disabled\]="!acknowledged\(\)"/);
+    expect(src).toMatch(
+      /\(click\)="!checkingPublication\(\) && confirmed\.emit\(\)"\s+\[disabled\]="!acknowledged\(\)"/
+    );
   });
 
   it('traps and restores focus for both new dialogs', () => {

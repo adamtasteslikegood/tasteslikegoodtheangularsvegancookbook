@@ -1,5 +1,6 @@
 import { Cookbook, User } from '../auth.types';
 import { Recipe } from '../recipe.types';
+import { withoutLegacySelfSource } from '../utils/recipe-row';
 
 /**
  * Why a save did not land (KAN-155).
@@ -55,6 +56,7 @@ export type SaveRefusal =
 
 export interface SaveOutcome {
   ok: boolean;
+  unconfirmed?: boolean;
   refusal?: SaveRefusal;
   /** True when the server already has this recipe — the save is a no-op, not
    *  a failure. Callers should surface "you already have this" rather than
@@ -283,7 +285,9 @@ export function recipeWithServerIdentity(recipe: Recipe, body: unknown): Recipe 
   if (typeof body !== 'object' || body === null) return recipe;
   const row = body as Record<string, unknown>;
   let serverSlug = recipe.slug;
-  if (typeof row['slug'] === 'string' && row['slug']) {
+  if (row['slug'] === null) {
+    serverSlug = undefined;
+  } else if (typeof row['slug'] === 'string' && row['slug']) {
     serverSlug = row['slug'];
   }
 
@@ -327,21 +331,21 @@ export function recipeWithServerIdentity(recipe: Recipe, body: unknown): Recipe 
   ) {
     return recipe;
   }
-  return {
+  return withoutLegacySelfSource(recipe.slug, {
     ...recipe,
-    ...(serverSlug ? { slug: serverSlug } : {}),
+    slug: serverSlug,
     sourceRecipeId: serverSourceRecipeId,
     ...(hasServerFirstPublishedAt ? { first_published_at: serverFirstPublishedAt } : {}),
     origin: serverOrigin,
     ...(serverIsPublic === undefined ? {} : { is_public: serverIsPublic }),
-  };
+  });
 }
 
 /** KAN-289 — what the kitchen needs to know after asking to delete a recipe. */
 export type DeleteOutcome = { ok: true } | { ok: false; message: string };
 
 export const DELETE_SYNC_FAILURE =
-  "Couldn't delete this recipe. Check your connection and try again; it is still in your cookbook.";
+  'Could not confirm the deletion. Refresh your cookbook or try again.';
 export const DELETE_PUBLISHED_REFUSAL =
   'This recipe is published. Unpublish it before deleting it: deleting permanently retires its public page.';
 export const DELETE_CANONICAL_LOCK_REFUSAL =
