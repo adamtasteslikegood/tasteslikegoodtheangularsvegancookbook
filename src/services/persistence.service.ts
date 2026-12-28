@@ -50,6 +50,10 @@ export {
 type JointDeleteFailure = 'sign-in' | 'not-copy' | 'feedback-changed' | 'unconfirmed' | 'failed';
 type JointDeleteOutcome = { ok: true } | { ok: false; reason: JointDeleteFailure };
 type RecipeDeleteOutcome = DeleteOutcome | { ok: false; message: string; signInRequired: true };
+export const PUBLICATION_CHANGE = Symbol('publicationChange');
+const SAVE_WAIT_MS = 15_000;
+const saveUnconfirmed = { ok: false, refusal: 'sync', unconfirmed: true } as const;
+const recipeKey = (accountId: string | undefined, id: string) => JSON.stringify([accountId, id]);
 
 /**
  * PersistenceService — hybrid persistence layer for Phase IV.
@@ -70,6 +74,8 @@ export class PersistenceService {
   private _apiSynced = false;
   private readonly auth = inject(AuthService);
   private readonly recipeSaves = new Map<string, Promise<SaveOutcome>>();
+  private deleting?: Set<string>;
+  private uncertainSaves?: Set<string>;
 
   /**
    * KAN-139 — publish state is server-owned, so the publish toggle renders
@@ -118,9 +124,14 @@ export class PersistenceService {
   /** Saves a recipe locally first, then to the API, and reports the outcome:
    *  why a save was refused (KAN-155), or that there was no session (KAN-306).
    *  Never rejects — see `_apiSaveRecipe`. */
-  async saveRecipeDetailed(recipe: Recipe): Promise<SaveOutcome> {
+  async saveRecipeDetailed({
+    [PUBLICATION_CHANGE]: changePublication,
+    ...recipe
+  }: Recipe & { [PUBLICATION_CHANGE]?: true }): Promise<SaveOutcome> {
     const user = this.auth.currentUser();
     if (!user) return { ok: true, noSession: true };
+    const key = recipeKey(user.id, recipe.id);
+    if (this.deleting?.has(key) || this.uncertainSaves?.has(key)) return saveUnconfirmed;
     const generation = this.auth.sessionGeneration();
 
     // Whether this id was ALREADY a saved row before the optimistic write
@@ -133,7 +144,7 @@ export class PersistenceService {
     // Always update localStorage first for instant UI feedback.
     this.auth.saveRecipe(recipe);
 
-    const outcome = await this._apiSaveRecipe(recipe);
+    const outcome = await this._apiSaveRecipe(recipe, changePublication);
 
     // KAN-241: the server said "you already have this recipe" — the optimistic
     // localStorage write above added a ghost (fresh UUID, so auth.saveRecipe's
@@ -224,6 +235,7 @@ export class PersistenceService {
     | 'sourceRecipeId'
     | 'first_published_at'
   > | null> {
+    if (this.uncertainSaves?.has(recipeKey(this.auth.currentUser()?.id, recipeId))) return null;
     try {
       const res = await this._fetch(`/api/recipes/${encodeURIComponent(recipeId)}`, {
         cache: 'no-store',
@@ -276,6 +288,19 @@ export class PersistenceService {
   async deleteRecipe(recipeId: string): Promise<RecipeDeleteOutcome> {
     const user = this.auth.currentUser();
     if (!user) return { ok: false, message: DELETE_SYNC_FAILURE };
+    const key = recipeKey(user.id, recipeId);
+    if (this.recipeSaves?.has(key) || this.deleting?.has(key)) {
+      return { ok: false, message: 'This recipe is still syncing. Try deleting it again shortly.' };
+    }
+    (this.deleting ??= new Set()).add(key);
+    try {
+      return await this.deleteSavedRecipe(recipeId, user);
+    } finally {
+      this.deleting.delete(key);
+    }
+  }
+
+  private async deleteSavedRecipe(recipeId: string, user: User): Promise<RecipeDeleteOutcome> {
     const generation = this.auth.sessionGeneration();
 
     let outcome: DeleteOutcome;
@@ -314,6 +339,10 @@ export class PersistenceService {
   ): Promise<JointDeleteOutcome> {
     const user = this.auth.currentUser();
     if (!isSignedIn(user)) return { ok: false, reason: 'sign-in' };
+    const key = recipeKey(user?.id, recipeId);
+    if (this.recipeSaves?.has(key) || this.deleting?.has(key))
+      return { ok: false, reason: 'failed' };
+    (this.deleting ??= new Set()).add(key);
     const generation = this.auth.sessionGeneration();
     const query = new URLSearchParams({
       delete_feedback: 'true',
@@ -347,6 +376,8 @@ export class PersistenceService {
       }
     } catch {
       return { ok: false, reason: 'unconfirmed' };
+    } finally {
+      this.deleting.delete(key);
     }
   }
 
@@ -376,6 +407,7 @@ export class PersistenceService {
   async restoreRecipe(recipeId: string): Promise<void> {
     const user = this.auth.currentUser();
     if (!user) return;
+    if (this.deleting?.has(recipeKey(user.id, recipeId))) return;
 
     const entry = (user.deletedRecipes || []).find((d) => d.recipe.id === recipeId);
     if (!entry) return;
@@ -625,31 +657,51 @@ export class PersistenceService {
    *  optimistic UI state) can check `.ok`, and the publish path can read
    *  `.refusal` to say WHY. Was a bare `false` before KAN-155, which is
    *  exactly what made a refusal indistinguishable from a network failure. */
-  private async _apiSaveRecipe(recipe: Recipe): Promise<SaveOutcome> {
+  private async _apiSaveRecipe(recipe: Recipe, changePublication = false): Promise<SaveOutcome> {
     const accountId = this.auth.currentUser()?.id;
     const generation = this.auth.sessionGeneration();
-    const key = JSON.stringify([accountId, generation, recipe.id]);
+    const key = recipeKey(accountId, recipe.id);
+    if (this.deleting?.has(key) || this.uncertainSaves?.has(key)) return saveUnconfirmed;
     const previous = this.recipeSaves.get(key);
-    const send = () => this.postRecipe(recipe, accountId, generation);
-    const current = previous ? previous.then(send) : send();
+    const deadline = Date.now() + SAVE_WAIT_MS;
+    let expired = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const timeout = new Promise<SaveOutcome>((resolve) => {
+      timer = setTimeout(() => {
+        expired = true;
+        (this.uncertainSaves ??= new Set()).add(key);
+        resolve(saveUnconfirmed);
+      }, SAVE_WAIT_MS);
+    });
+    const send = () =>
+      expired || Date.now() >= deadline || this.uncertainSaves?.has(key)
+        ? Promise.resolve(saveUnconfirmed)
+        : this.postRecipe(recipe, accountId, generation, changePublication);
+    const current = (previous ? previous.then(send) : send()).finally(() => {
+      clearTimeout(timer);
+      if (this.recipeSaves.get(key) === current) {
+        this.recipeSaves.delete(key);
+        this.uncertainSaves?.delete(key);
+      }
+    });
     this.recipeSaves.set(key, current);
-    try {
-      return await current;
-    } finally {
-      if (this.recipeSaves.get(key) === current) this.recipeSaves.delete(key);
-    }
+    return Promise.race([current, timeout]);
   }
 
   private async postRecipe(
     recipe: Recipe,
     accountId: string | undefined,
-    generation: number
+    generation: number,
+    changePublication: boolean
   ): Promise<SaveOutcome> {
     if (!this.isSameSession(accountId, generation)) return { ok: false, noSession: true };
     try {
+      const payload = { ...recipe };
+      delete payload.slug;
+      if (!changePublication) delete payload.is_public;
       const res = await this._fetch('/api/recipes', {
         method: 'POST',
-        body: JSON.stringify({ ...recipe, id: recipe.id }),
+        body: JSON.stringify(payload),
       });
       const refused = await interpretSaveResponse(res);
       if (refused) {
@@ -668,6 +720,7 @@ export class PersistenceService {
       // this recipe must re-read it from auth state after the sync resolves.
       try {
         const body = await res.json();
+        if (changePublication && typeof body?.is_public !== 'boolean') return saveUnconfirmed;
         if (this.isSameSession(accountId, generation)) {
           const local = this.auth.currentUser()?.savedRecipes.find((r) => r.id === recipe.id);
           if (local) {
@@ -676,12 +729,13 @@ export class PersistenceService {
           }
         }
       } catch {
+        if (changePublication) return saveUnconfirmed;
         // Body missing or not JSON — keep the optimistic local identity.
       }
       return { ok: true };
     } catch (err) {
       console.warn('[PersistenceService] apiSaveRecipe failed:', err);
-      return { ok: false, refusal: 'sync' };
+      return saveUnconfirmed;
     }
   }
 

@@ -82,6 +82,7 @@ function setup(initial = recipe()) {
     saveRecipe,
     show,
     saveRecipeDetailed,
+    persistence,
   };
 }
 
@@ -99,6 +100,47 @@ const row = (data: Recipe, fields: Record<string, unknown> = {}) =>
 afterEach(() => vi.unstubAllGlobals());
 
 describe('publish toggle synchronization', () => {
+  it('does not replay a failed publish through an overlapping notes edit', async () => {
+    const { host, persistence, currentUser, sessionGeneration, saveRecipe } = setup();
+    const reply = deferred<Response>();
+    const requests = vi
+      .fn()
+      .mockReturnValueOnce(reply.promise)
+      .mockResolvedValueOnce(Response.json({ is_public: false, slug: null }));
+    saveRecipe.mockImplementation((r: Recipe) =>
+      currentUser.update((user) => ({ ...user, savedRecipes: [r] }))
+    );
+    delete persistence.saveRecipeDetailed;
+    Object.assign(persistence, {
+      auth: { currentUser, sessionGeneration, saveRecipe },
+      recipeSaves: new Map(),
+      _fetch: requests,
+    });
+    const publish = host.togglePublic(host.recipe()!);
+    expect(host.recipe()?.is_public).toBe(true);
+    host.editedNotes.set('new notes');
+    const notes = host.saveNotes();
+    expect(requests).toHaveBeenCalledTimes(1);
+    reply.resolve(new Response(null, { status: 500 }));
+    await Promise.all([notes, publish]);
+    expect(requests).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(requests.mock.calls[0][1].body).is_public).toBe(true);
+    expect(JSON.parse(requests.mock.calls[1][1].body)).not.toHaveProperty('is_public');
+    expect(host.recipe()).toMatchObject({ is_public: false, personalNotes: 'new notes' });
+    expect(currentUser().savedRecipes[0]).toMatchObject({
+      is_public: false,
+      personalNotes: 'new notes',
+    });
+  });
+  it('reports uncertainty rather than success on a timed out unpublish', async () => {
+    const { host, show, saveRecipeDetailed } = setup(recipe({ is_public: true, slug: 'bread' }));
+    saveRecipeDetailed.mockResolvedValueOnce({ ok: false, refusal: 'sync', unconfirmed: true });
+    await host.togglePublic(host.recipe()!, true);
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show).toHaveBeenCalledWith(expect.stringContaining('unknown'));
+    expect(host.recipe()?.is_public).toBe(true);
+    expect(host.publishing()).toBe(false);
+  });
   it.each(['cancel', 'confirm'])(
     'rechecks focus before using a pending result: %s',
     async (action) => {

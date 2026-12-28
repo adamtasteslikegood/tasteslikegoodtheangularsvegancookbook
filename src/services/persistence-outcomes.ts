@@ -56,6 +56,7 @@ export type SaveRefusal =
 
 export interface SaveOutcome {
   ok: boolean;
+  unconfirmed?: boolean;
   refusal?: SaveRefusal;
   /** True when the server already has this recipe — the save is a no-op, not
    *  a failure. Callers should surface "you already have this" rather than

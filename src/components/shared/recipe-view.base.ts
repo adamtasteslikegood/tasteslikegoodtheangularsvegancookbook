@@ -1,6 +1,6 @@
 import { Directive, Injector, computed, effect, inject, signal, untracked } from '@angular/core';
 import { AuthService } from '../../services/auth.service';
-import { PersistenceService } from '../../services/persistence.service';
+import { PersistenceService, PUBLICATION_CHANGE } from '../../services/persistence.service';
 import { GeminiService } from '../../services/gemini.service';
 import { RecipeStateService } from '../../services/recipe-state.service';
 import { ToastService } from '../../services/toast.service';
@@ -368,6 +368,10 @@ export abstract class RecipeViewBase {
     const updatedRecipe = applyPersonalNotesEdit(r, this.editedNotes());
     this.recipe.set(updatedRecipe);
     const outcome = await this.persistenceService.saveRecipeDetailed(updatedRecipe);
+    if (outcome.unconfirmed) {
+      this.toastService.show('Could not confirm your notes were saved. Copy them before leaving.');
+      return;
+    }
     this.isEditingNotes.set(false);
     if (!outcome.ok) {
       this.toastService.show(notesSaveFailureMessage(outcome.refusal));
@@ -461,9 +465,14 @@ export abstract class RecipeViewBase {
       this.recipe.set(updated);
     }
 
+    let unconfirmed = false;
     try {
-      const outcome = await this.persistenceService.saveRecipeDetailed(updated);
+      const outcome = await this.persistenceService.saveRecipeDetailed({
+        ...updated,
+        [PUBLICATION_CHANGE]: true,
+      });
       if (!sameSession()) return;
+      unconfirmed = !!outcome.unconfirmed;
       if (!outcome.ok || outcome.noSession) {
         throw new PublishSyncError(outcome.refusal ?? 'sync');
       }
@@ -486,7 +495,9 @@ export abstract class RecipeViewBase {
       // KAN-104 (#3146): the revert already worked; without a message the
       // user just sees the switch snap back with no explanation.
       this.toastService.show(
-        publishFailureMessage(err instanceof PublishSyncError ? err.refusal : 'sync', nextState)
+        unconfirmed
+          ? 'Publication status is unknown. Check again when syncing finishes.'
+          : publishFailureMessage(err instanceof PublishSyncError ? err.refusal : 'sync', nextState)
       );
     } finally {
       this.recipeState.setPublicationWritePending(recipe.id, false);

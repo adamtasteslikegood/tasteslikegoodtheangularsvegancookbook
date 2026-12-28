@@ -3,6 +3,7 @@ import {
   interpretMembershipResponse,
   interpretSaveResponse,
   PersistenceService,
+  PUBLICATION_CHANGE,
   recipeWithServerIdentity,
   shouldUndoOptimisticSave,
   shouldWriteCookbookMembership,
@@ -13,6 +14,36 @@ import { upsertSavedRecipe } from './user-library.store';
 
 describe('recipe save responses', () => {
   const recipe = { id: 'r1', slug: 'bread', is_public: false, personalNotes: 'first' } as Recipe;
+
+  it.each([true, false])(
+    'does not send publication fields on an ordinary save after a refused toggle to %s',
+    async (target) => {
+      let user = { id: 'u', savedRecipes: [{ ...recipe, is_public: !target }] } as User;
+      const post = vi
+        .fn()
+        .mockResolvedValueOnce(new Response(null, { status: 500 }))
+        .mockResolvedValueOnce(Response.json({ is_public: !target }));
+      const service = Object.assign(Object.create(PersistenceService.prototype), {
+        auth: {
+          currentUser: () => user,
+          sessionGeneration: () => 0,
+          saveRecipe: (r: Recipe) => (user = upsertSavedRecipe(user, r)),
+        },
+        recipeSaves: new Map(),
+        _fetch: post,
+      }) as PersistenceService;
+      const optimistic = { ...recipe, is_public: target };
+      const toggle = service.saveRecipeDetailed({ ...optimistic, [PUBLICATION_CHANGE]: true });
+      const notes = service.saveRecipeDetailed({ ...optimistic, personalNotes: 'new' });
+      expect((await toggle).ok).toBe(false);
+      expect((await notes).ok).toBe(true);
+      expect(JSON.parse(post.mock.calls[0][1].body).is_public).toBe(target);
+      const body = JSON.parse(post.mock.calls[1][1].body);
+      expect(body).not.toHaveProperty('is_public');
+      expect(body).not.toHaveProperty('slug');
+      expect(user.savedRecipes[0]).toMatchObject({ is_public: !target, personalNotes: 'new' });
+    }
+  );
 
   function setup(nextReply = Response.json({ slug: 'new' })) {
     let user = { id: 'owner', savedRecipes: [recipe] } as User;
@@ -90,15 +121,16 @@ describe('recipe save responses', () => {
     let generation = 0;
     let release!: () => void;
     const delay = new Promise<void>((done) => (release = done));
-    const stored = new Map<string, Recipe>();
+    const stored = new Map<string, Recipe>([[published.id, published]]);
     const post = vi.fn(async (_url: string, init: RequestInit) => {
       const row = JSON.parse(init.body as string) as Recipe;
       if (row.personalNotes === 'pending') {
         await delay;
         if (fail) throw new Error('offline');
       }
-      stored.set(row.id, row);
-      return Response.json(row);
+      const saved = { ...stored.get(row.id), ...row };
+      stored.set(row.id, saved);
+      return Response.json(saved);
     });
     const service = Object.assign(Object.create(PersistenceService.prototype), {
       auth: {
@@ -112,6 +144,7 @@ describe('recipe save responses', () => {
     const notes = service.saveRecipeDetailed({ ...published, personalNotes: 'pending' });
     const unpublish = service.saveRecipeDetailed({
       ...published,
+      [PUBLICATION_CHANGE]: true,
       is_public: false,
       personalNotes: 'latest',
     });
@@ -165,6 +198,81 @@ describe('recipe save responses', () => {
     release();
     await Promise.all([notes, unpublish]);
   });
+
+  it('does not allow a delete to overtake outstanding saves', async () => {
+    const { service, notes, unpublish, release, post } = delayedPost();
+    expect((await service.deleteRecipe(recipe.id)).ok).toBe(false);
+    expect((await service.deleteRecipeAndFeedback(recipe.id, 1)).ok).toBe(false);
+    expect(post).toHaveBeenCalledTimes(1);
+    release();
+    await Promise.all([notes, unpublish]);
+  });
+
+  it('bounds the wait without sending an expired queued action or unlocking the original POST', async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, notes, unpublish, release, post } = delayedPost();
+      await vi.advanceTimersByTimeAsync(15001);
+      expect(await notes).toMatchObject({ ok: false, refusal: 'sync', unconfirmed: true });
+      expect(await unpublish).toMatchObject({ ok: false, refusal: 'sync' });
+      expect(await service.readRecipePublication(recipe.id)).toBeNull();
+      expect((await service.saveRecipeDetailed(recipe)).ok).toBe(false);
+      expect((await service.deleteRecipe(recipe.id)).ok).toBe(false);
+      release();
+      await vi.runAllTimersAsync();
+      expect(post).toHaveBeenCalledTimes(1);
+      expect((await service.saveRecipeDetailed(recipe)).ok).toBe(true);
+      expect(post).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([true, false])(
+    'rejects overlapping saves until deletion settles, then permits explicit restore (with feedback: %s)',
+    async (joint) => {
+      let user = { id: 'owner', savedRecipes: [recipe] } as User;
+      let release!: () => void;
+      const delay = new Promise<void>((done) => (release = done));
+      const request = vi
+        .fn()
+        .mockReturnValueOnce(delay.then(() => new Response(null, { status: 200 })))
+        .mockResolvedValueOnce(Response.json(recipe));
+      const auth = {
+        currentUser: () => user,
+        sessionGeneration: () => 0,
+        saveRecipe: vi.fn(),
+        deleteRecipe: () => {
+          user = {
+            ...user,
+            savedRecipes: [],
+            deletedRecipes: [{ recipe, deletedAt: new Date().toISOString() }],
+          } as User;
+        },
+        restoreRecipe: () => {
+          user = { ...user, savedRecipes: [recipe], deletedRecipes: [] };
+        },
+      };
+      const service = Object.assign(Object.create(PersistenceService.prototype), {
+        auth,
+        recipeSaves: new Map(),
+        _fetch: request,
+      }) as PersistenceService;
+      const deletion = joint
+        ? service.deleteRecipeAndFeedback(recipe.id, 1)
+        : service.deleteRecipe(recipe.id);
+      expect((await service.saveRecipeDetailed(recipe)).ok).toBe(false);
+      expect(auth.saveRecipe).not.toHaveBeenCalled();
+      release();
+      expect((await deletion).ok).toBe(true);
+      expect(user.savedRecipes).toEqual([]);
+      expect(request).toHaveBeenCalledTimes(1);
+      await service.restoreRecipe(recipe.id);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(request.mock.calls[1][1].method).toBe('POST');
+      expect(user.savedRecipes).toEqual([recipe]);
+    }
+  );
 });
 
 /**
