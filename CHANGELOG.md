@@ -8,7 +8,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [0.8.9] - 2026-12-28
 
-Backend `main` is pinned at `5b9f991bece5641745b31b96ffff7d1d534c9b19`.
+Backend `main` is pinned at `173b82312a6c6809ab2aa1b78c6d60dac85dd078`.
 
 ### Added
 
@@ -29,9 +29,11 @@ Backend `main` is pinned at `5b9f991bece5641745b31b96ffff7d1d534c9b19`.
   Jamaican, and the "-inspired" and "style" forms of each cuisine tag. These
   tags fill `recipeCuisine` and are left out of the JSON-LD `keywords`, even
   before a stored decision exists (KAN-423).
-- Two additive database migrations: `a7c3e9d1b5f2` adds
-  `recipe_metadata.cuisine`, and `b4d8f2a6c1e3` adds the `recipe_nutrition`
-  table (KAN-423, KAN-424).
+- Three additive database migrations: `a7c3e9d1b5f2` adds
+  `recipe_metadata.cuisine`, `b4d8f2a6c1e3` adds the `recipe_nutrition`
+  table, and `88335b165c0a` adds `recipe_write_revision`. After a deletion
+  the last table keeps a revision marker, not the recipe contents
+  (KAN-423, KAN-424, KAN-334).
 - Recipe nutrition is off in production. Publishing or viewing a recipe
   does not calculate nutrition, and neither the page nor its Recipe JSON-LD
   shows nutrition figures. Staging enables the preview; local development
@@ -56,6 +58,10 @@ Backend `main` is pinned at `5b9f991bece5641745b31b96ffff7d1d534c9b19`.
   device changed the state, the switch shows the server's state, tells the
   user, and drops the stale action instead of sending the opposite one. A
   failed check keeps the last known state and offers Retry (KAN-334).
+- If a connection drops during a save or deletion, the server can confirm
+  what happened and reject a delayed request before it undoes a newer edit.
+  Saving notes no longer repeats a failed publish. Only an explicit restore
+  can bring back a deleted recipe (KAN-334).
 - A manually written recipe that still carries an old `sourceSlug` gets the
   explanation for manual recipes, not the one for saved copies (KAN-334).
 - The production build's final Valkey health step runs on a Python image
