@@ -3,12 +3,296 @@ import {
   interpretMembershipResponse,
   interpretSaveResponse,
   PersistenceService,
+  PUBLICATION_CHANGE,
   recipeWithServerIdentity,
   shouldUndoOptimisticSave,
   shouldWriteCookbookMembership,
 } from './persistence.service';
 import type { Recipe } from '../recipe.types';
 import type { User } from '../auth.types';
+import { upsertSavedRecipe } from './user-library.store';
+import { fenceResponse } from './recipe-write.test-helpers';
+
+describe('recipe save responses', () => {
+  const recipe = { id: 'r1', slug: 'bread', is_public: false, personalNotes: 'first' } as Recipe;
+
+  it.each([true, false])(
+    'does not send publication fields on an ordinary save after a refused toggle to %s',
+    async (target) => {
+      let user = { id: 'u', savedRecipes: [{ ...recipe, is_public: !target }] } as User;
+      const post = vi
+        .fn()
+        .mockResolvedValueOnce(new Response(null, { status: 500 }))
+        .mockResolvedValueOnce(Response.json({ is_public: !target }));
+      const service = Object.assign(Object.create(PersistenceService.prototype), {
+        auth: {
+          currentUser: () => user,
+          sessionGeneration: () => 0,
+          saveRecipe: (r: Recipe) => (user = upsertSavedRecipe(user, r)),
+        },
+        recipeSaves: new Map(),
+        _fetch: (path: string, init: RequestInit) =>
+          path.endsWith('/write-fence')
+            ? fenceResponse({ ...recipe, is_public: !target })
+            : post(path, init),
+      }) as PersistenceService;
+      const optimistic = { ...recipe, is_public: target };
+      const toggle = service.saveRecipeDetailed({ ...optimistic, [PUBLICATION_CHANGE]: true });
+      const notes = service.saveRecipeDetailed({ ...optimistic, personalNotes: 'new' });
+      expect((await toggle).ok).toBe(false);
+      expect((await notes).ok).toBe(true);
+      expect(JSON.parse(post.mock.calls[0][1].body).is_public).toBe(target);
+      const body = JSON.parse(post.mock.calls[1][1].body);
+      expect(body).not.toHaveProperty('is_public');
+      expect(body).not.toHaveProperty('slug');
+      expect(user.savedRecipes[0]).toMatchObject({ is_public: !target, personalNotes: 'new' });
+    }
+  );
+
+  async function setup(nextReply = Response.json({ slug: 'new' })) {
+    let user = { id: 'owner', savedRecipes: [recipe] } as User;
+    let generation = 0;
+    let respond!: (res: Response) => void;
+    const reply = new Promise<Response>((resolve) => (respond = resolve));
+    const auth = {
+      currentUser: () => user,
+      sessionGeneration: () => generation,
+      saveRecipe: (row: Recipe) => (user = upsertSavedRecipe(user, row)),
+    };
+    const post = vi.fn().mockReturnValueOnce(reply).mockResolvedValue(nextReply);
+    const service = Object.assign(Object.create(PersistenceService.prototype), {
+      auth,
+      recipeSaves: new Map(),
+      _fetch: (path: string, init: RequestInit) =>
+        path.endsWith('/write-fence') ? fenceResponse(recipe) : post(path, init),
+    }) as PersistenceService;
+    const save = service.saveRecipeDetailed(recipe);
+    await vi.waitFor(() => expect(post).toHaveBeenCalledOnce());
+    return {
+      auth,
+      service,
+      replace: (id: string, savedRecipes: Recipe[]) => {
+        generation++;
+        user = { ...user, id, savedRecipes };
+      },
+      async finish() {
+        respond(Response.json({ slug: null, is_public: false }));
+        await save;
+        return user.savedRecipes;
+      },
+    };
+  }
+
+  it.each(['other', 'owner'])('ignores replies in a replacement session for %s', async (id) => {
+    const { replace, finish } = await setup();
+    const saved = id === 'owner' ? [{ ...recipe, personalNotes: 'fresh session' }] : [];
+    replace(id, saved);
+    expect(await finish()).toEqual(saved);
+  });
+
+  it('does not reinsert a removed recipe', async () => {
+    const { auth, finish } = await setup();
+    auth.currentUser().savedRecipes = [];
+    expect(await finish()).toEqual([]);
+  });
+
+  it('applies server identity to the latest saved recipe without replacing edits', async () => {
+    const { auth, finish } = await setup();
+    auth.saveRecipe({ ...recipe, personalNotes: 'later' });
+    expect(await finish()).toEqual([{ ...recipe, slug: undefined, personalNotes: 'later' }]);
+  });
+
+  it('does not undo a newer completed save when an older one finishes', async () => {
+    const { service, auth, finish } = await setup();
+    const newer = service.saveRecipeDetailed({ ...recipe, personalNotes: 'later' });
+    await finish();
+    expect((await newer).ok).toBe(true);
+    expect(auth.currentUser().savedRecipes).toEqual([
+      { ...recipe, slug: 'new', personalNotes: 'later' },
+    ]);
+  });
+
+  it('retains the last successful identity and local edits when the newer save fails', async () => {
+    const { service, auth, finish } = await setup(new Response(null, { status: 500 }));
+    const newer = service.saveRecipeDetailed({ ...recipe, personalNotes: 'later' });
+    await finish();
+    expect((await newer).ok).toBe(false);
+    expect(auth.currentUser().savedRecipes).toEqual([
+      { ...recipe, slug: undefined, personalNotes: 'later' },
+    ]);
+  });
+
+  async function delayedPost(fail = false) {
+    const published = { ...recipe, is_public: true };
+    let user = { id: 'owner', savedRecipes: [published] } as User;
+    let generation = 0;
+    let release!: () => void;
+    const delay = new Promise<void>((done) => (release = done));
+    const stored = new Map<string, Recipe>([[published.id, published]]);
+    let inFlight = false;
+    const post = vi.fn(async (_url: string, init: RequestInit) => {
+      const row = JSON.parse(init.body as string) as Recipe;
+      if (row.personalNotes === 'pending') {
+        inFlight = true;
+        await delay;
+        inFlight = false;
+        if (fail) throw new Error('offline');
+      }
+      const saved = { ...stored.get(row.id), ...row };
+      stored.set(row.id, saved);
+      return Response.json(saved);
+    });
+    const service = Object.assign(Object.create(PersistenceService.prototype), {
+      auth: {
+        currentUser: () => user,
+        sessionGeneration: () => generation,
+        saveRecipe: (row: Recipe) => (user = upsertSavedRecipe(user, row)),
+      },
+      recipeSaves: new Map(),
+      _fetch: (path: string, init: RequestInit) => {
+        if (!path.endsWith('/write-fence')) return post(path, init);
+        const id = path.split('/')[3];
+        if (id === published.id && inFlight) return new Response(null, { status: 503 });
+        return fenceResponse(stored.get(id) ?? null);
+      },
+    }) as PersistenceService;
+    const notes = service.saveRecipeDetailed({ ...published, personalNotes: 'pending' });
+    const unpublish = service.saveRecipeDetailed({
+      ...published,
+      [PUBLICATION_CHANGE]: true,
+      is_public: false,
+      personalNotes: 'latest',
+    });
+    await vi.waitFor(() => expect(post).toHaveBeenCalledOnce());
+    return {
+      release,
+      post,
+      service,
+      stored,
+      notes,
+      unpublish,
+      current: () => user,
+      switchTo(id: string) {
+        generation++;
+        user = { ...user, id, savedRecipes: [] };
+      },
+    };
+  }
+
+  it('keeps a confirmed unpublish last on the server and in the library', async () => {
+    const { release, notes, unpublish, stored, current, post } = await delayedPost();
+    expect(post).toHaveBeenCalledTimes(1);
+    release();
+    await Promise.all([notes, unpublish]);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(stored.get(recipe.id)).toMatchObject({ is_public: false, personalNotes: 'latest' });
+    expect(current().savedRecipes[0]).toEqual(stored.get(recipe.id));
+  });
+
+  it('continues to unpublish after an earlier save rejects', async () => {
+    const { release, notes, unpublish, stored, current } = await delayedPost(true);
+    release();
+    expect((await notes).ok).toBe(false);
+    expect((await unpublish).ok).toBe(true);
+    expect(stored.get(recipe.id)?.is_public).toBe(false);
+    expect(current().savedRecipes[0]).toEqual(stored.get(recipe.id));
+  });
+
+  it.each(['other', 'owner'])('does not send a queued save in a new session for %s', async (id) => {
+    const { release, notes, unpublish, post, current, switchTo } = await delayedPost();
+    switchTo(id);
+    release();
+    await Promise.all([notes, unpublish]);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(current().savedRecipes).toEqual([]);
+  });
+
+  it('does not delay saves for another recipe', async () => {
+    const { release, notes, unpublish, service, stored } = await delayedPost();
+    await service.saveRecipeDetailed({ ...recipe, id: 'r2' });
+    expect(stored.has('r2')).toBe(true);
+    release();
+    await Promise.all([notes, unpublish]);
+  });
+
+  it('does not allow a delete to overtake outstanding saves', async () => {
+    const { service, notes, unpublish, release, post } = await delayedPost();
+    expect((await service.deleteRecipe(recipe.id)).ok).toBe(false);
+    expect((await service.deleteRecipeAndFeedback(recipe.id, 1)).ok).toBe(false);
+    expect(post).toHaveBeenCalledTimes(1);
+    release();
+    await Promise.all([notes, unpublish]);
+  });
+
+  it('bounds the wait without sending an expired queued action or unlocking the original POST', async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, notes, unpublish, release, post } = await delayedPost();
+      await vi.advanceTimersByTimeAsync(15001);
+      expect(await notes).toMatchObject({ ok: false, refusal: 'sync', unconfirmed: true });
+      expect(await unpublish).toMatchObject({ ok: false, refusal: 'sync' });
+      expect(await service.readRecipePublication(recipe.id)).toBeNull();
+      expect((await service.saveRecipeDetailed(recipe)).ok).toBe(false);
+      expect((await service.deleteRecipe(recipe.id)).ok).toBe(false);
+      release();
+      await vi.runAllTimersAsync();
+      expect(post).toHaveBeenCalledTimes(1);
+      expect((await service.saveRecipeDetailed(recipe)).ok).toBe(true);
+      expect(post).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([true, false])(
+    'rejects overlapping saves until deletion settles, then permits explicit restore (with feedback: %s)',
+    async (joint) => {
+      let user = { id: 'owner', savedRecipes: [recipe] } as User;
+      let release!: () => void;
+      const delay = new Promise<void>((done) => (release = done));
+      const request = vi
+        .fn()
+        .mockReturnValueOnce(delay.then(() => new Response(null, { status: 200 })))
+        .mockResolvedValueOnce(Response.json(recipe));
+      const auth = {
+        currentUser: () => user,
+        sessionGeneration: () => 0,
+        saveRecipe: vi.fn(),
+        deleteRecipe: () => {
+          user = {
+            ...user,
+            savedRecipes: [],
+            deletedRecipes: [{ recipe, deletedAt: new Date().toISOString() }],
+          } as User;
+        },
+        restoreRecipe: () => {
+          user = { ...user, savedRecipes: [recipe], deletedRecipes: [] };
+        },
+      };
+      const service = Object.assign(Object.create(PersistenceService.prototype), {
+        auth,
+        recipeSaves: new Map(),
+        _fetch: (path: string, init: RequestInit) =>
+          path.endsWith('/write-fence')
+            ? fenceResponse(user.savedRecipes[0] ?? null, !user.savedRecipes.length)
+            : request(path, init),
+      }) as PersistenceService;
+      const deletion = joint
+        ? service.deleteRecipeAndFeedback(recipe.id, 1)
+        : service.deleteRecipe(recipe.id);
+      expect((await service.saveRecipeDetailed(recipe)).ok).toBe(false);
+      expect(auth.saveRecipe).not.toHaveBeenCalled();
+      release();
+      expect((await deletion).ok).toBe(true);
+      expect(user.savedRecipes).toEqual([]);
+      expect(request).toHaveBeenCalledTimes(1);
+      await service.restoreRecipe(recipe.id);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(request.mock.calls[1][1].method).toBe('POST');
+      expect(user.savedRecipes).toEqual([recipe]);
+    }
+  );
+});
 
 /**
  * KAN-155 — a 409 from POST /api/recipes is a REFUSAL, not a success.

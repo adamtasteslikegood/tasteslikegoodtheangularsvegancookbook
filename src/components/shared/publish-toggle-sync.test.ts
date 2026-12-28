@@ -12,6 +12,7 @@ import { AuthService } from '../../services/auth.service';
 import { GeminiService } from '../../services/gemini.service';
 import { ModalService } from '../../services/modal.service';
 import { PersistenceService } from '../../services/persistence.service';
+import { fenceResponse } from '../../services/recipe-write.test-helpers';
 import { RecipeStateService } from '../../services/recipe-state.service';
 import { ToastService } from '../../services/toast.service';
 import type { Recipe } from '../../recipe.types';
@@ -48,6 +49,7 @@ function setup(initial = recipe()) {
     queued.forEach((effect) => effect.run());
   };
   const persistence = Object.assign(Object.create(PersistenceService.prototype), {
+    auth: { currentUser, sessionGeneration, saveRecipe },
     saveRecipeDetailed,
     publishStateSync: signal('synced'),
   });
@@ -82,6 +84,7 @@ function setup(initial = recipe()) {
     saveRecipe,
     show,
     saveRecipeDetailed,
+    persistence,
   };
 }
 
@@ -99,6 +102,119 @@ const row = (data: Recipe, fields: Record<string, unknown> = {}) =>
 afterEach(() => vi.unstubAllGlobals());
 
 describe('publish toggle synchronization', () => {
+  it('does not replay a failed publish through an overlapping notes edit', async () => {
+    const { host, persistence, currentUser, sessionGeneration, saveRecipe } = setup();
+    const reply = deferred<Response>();
+    const requests = vi
+      .fn()
+      .mockReturnValueOnce(reply.promise)
+      .mockResolvedValueOnce(Response.json({ is_public: false, slug: null }));
+    saveRecipe.mockImplementation((r: Recipe) =>
+      currentUser.update((user) => ({ ...user, savedRecipes: [r] }))
+    );
+    delete persistence.saveRecipeDetailed;
+    Object.assign(persistence, {
+      auth: { currentUser, sessionGeneration, saveRecipe },
+      recipeSaves: new Map(),
+      _fetch: (path: string, init: RequestInit) =>
+        path.endsWith('/write-fence') ? fenceResponse(recipe()) : requests(path, init),
+    });
+    const publish = host.togglePublic(host.recipe()!);
+    expect(host.recipe()?.is_public).toBe(true);
+    host.editedNotes.set('new notes');
+    const notes = host.saveNotes();
+    await vi.waitFor(() => expect(requests).toHaveBeenCalledOnce());
+    expect(requests).toHaveBeenCalledTimes(1);
+    reply.resolve(new Response(null, { status: 500 }));
+    await Promise.all([notes, publish]);
+    expect(requests).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(requests.mock.calls[0][1].body).is_public).toBe(true);
+    expect(JSON.parse(requests.mock.calls[1][1].body)).not.toHaveProperty('is_public');
+    expect(host.recipe()).toMatchObject({ is_public: false, personalNotes: 'new notes' });
+    expect(currentUser().savedRecipes[0]).toMatchObject({
+      is_public: false,
+      personalNotes: 'new notes',
+    });
+  });
+  it('reports uncertainty rather than success on a timed out unpublish', async () => {
+    const { host, show, saveRecipeDetailed } = setup(recipe({ is_public: true, slug: 'bread' }));
+    saveRecipeDetailed.mockResolvedValueOnce({ ok: false, refusal: 'sync', unconfirmed: true });
+    await host.togglePublic(host.recipe()!, true);
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show).toHaveBeenCalledWith(expect.stringContaining('unknown'));
+    expect(host.recipe()?.is_public).toBe(true);
+    expect(host.publishing()).toBe(false);
+  });
+  it.each(['cancel', 'confirm'])(
+    'rechecks focus before using a pending result: %s',
+    async (action) => {
+      const initial = recipe({ is_public: true, slug: 'public-page' });
+      const { host, saveRecipe, saveRecipeDetailed } = setup(initial);
+      const check = deferred<Response>();
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(row(initial))
+        .mockReturnValueOnce(check.promise)
+        .mockResolvedValueOnce(row(initial, { is_public: false, slug: null }));
+      vi.stubGlobal('fetch', fetch);
+      await host.refreshPublication();
+      await host.togglePublic(host.recipe()!);
+      const pending = host.confirmUnpublish();
+      if (action === 'cancel') host.cancelUnpublish();
+      await host.refreshPublication();
+      await host.refreshPublication();
+      check.resolve(row(initial));
+      await pending;
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(host.recipe()?.is_public).toBe(false);
+      expect(saveRecipe).toHaveBeenLastCalledWith(expect.objectContaining({ is_public: false }));
+      expect(saveRecipeDetailed).not.toHaveBeenCalled();
+    }
+  );
+
+  it('does not undo a refused publication in a replacement session', async () => {
+    const { host, sessionGeneration, saveRecipeDetailed, saveRecipe, show } = setup();
+    const save = deferred<{ ok: boolean }>();
+    saveRecipeDetailed.mockReturnValueOnce(save.promise);
+    const pending = host.togglePublic(host.recipe()!);
+    sessionGeneration.update((value) => value + 1);
+    save.resolve({ ok: false });
+    await pending;
+    expect(saveRecipe).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it.each(['confirm', 'cancel', 'new session'])(
+    'keeps a pending unpublish check across focus: %s',
+    async (action) => {
+      const initial = recipe({ is_public: true, slug: 'public-page' });
+      const { host, sessionGeneration, saveRecipeDetailed } = setup(initial);
+      const check = deferred<Response>();
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(row(initial))
+        .mockReturnValueOnce(check.promise)
+        .mockImplementation(async () => row(initial));
+      vi.stubGlobal('fetch', fetch);
+      await host.refreshPublication();
+      await host.togglePublic(host.recipe()!);
+      const confirmed = host.confirmUnpublish();
+      const focus = host.refreshPublication();
+      if (action === 'cancel') host.cancelUnpublish();
+      if (action === 'new session') sessionGeneration.update((v) => v + 1);
+      const repeated = host.confirmUnpublish();
+      check.resolve(row(initial));
+      await Promise.all([confirmed, focus, repeated]);
+      expect(saveRecipeDetailed).toHaveBeenCalledTimes(action === 'confirm' ? 1 : 0);
+      if (action === 'confirm') {
+        expect(saveRecipeDetailed).toHaveBeenCalledWith(
+          expect.objectContaining({ is_public: false })
+        );
+        expect(host.unpublishCandidate()).toBeNull();
+      }
+    }
+  );
+
   it('gives a new view no stale read during a write and rechecks from the new view when it settles', async () => {
     const initial = recipe();
     const { host, createView, flushEffects, currentUser, saveRecipeDetailed } = setup(initial);

@@ -208,7 +208,9 @@ export function restoreDeletedRecipe(user: User, recipeId: string): User | null 
 
   return {
     ...user,
-    savedRecipes: [...user.savedRecipes, entry.recipe],
+    savedRecipes: user.savedRecipes.some((recipe) => recipe.id === recipeId)
+      ? user.savedRecipes
+      : [...user.savedRecipes, entry.recipe],
     cookbooks,
     deletedRecipes: (user.deletedRecipes || []).filter((d) => d.recipe.id !== recipeId),
   };
@@ -415,15 +417,19 @@ export function buildAuthenticatedUserFromCheck(
   data: AuthCheckPayload,
   existingLocal: User | null
 ): User {
+  const id = data.user_id || data.email;
+  const sameAccount = existingLocal && !existingLocal.isGuest && existingLocal.id === id;
+  const library = sameAccount || existingLocal?.isGuest ? existingLocal : null;
   const user: User = {
-    id: data.user_id || data.email,
+    id,
     email: data.email,
     name: data.name || 'Chef',
     picture: data.picture,
     isGuest: false,
     authProvider: 'google',
-    savedRecipes: existingLocal?.savedRecipes || [],
-    cookbooks: existingLocal?.cookbooks || [],
+    savedRecipes: library?.savedRecipes || [],
+    cookbooks: library?.cookbooks || [],
+    deletedRecipes: sameAccount ? (existingLocal.deletedRecipes ?? []) : [],
   };
 
   // Clear guest marker if present
