@@ -1,4 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  Injector,
+  runInInjectionContext,
+  signal,
+  ɵChangeDetectionScheduler,
+  ɵEffectScheduler,
+} from '@angular/core';
+import { AuthService } from './auth.service';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import type { User } from '../auth.types';
@@ -71,6 +79,112 @@ afterEach(() => {
 });
 
 describe('owner recipe writes', () => {
+  it.each(['late success', 'late failure', 'guest still loading', 'batched switch'])(
+    'only the current session can settle startup or trigger a library reload: %s',
+    async (order) => {
+      vi.useFakeTimers();
+      const previous = deferredResponse();
+      const guestLoad = deferredResponse();
+      const currentUser = signal<User | null>({
+        id: 'owner',
+        name: 'Owner',
+        authProvider: 'google',
+        isGuest: false,
+        cookbooks: [],
+        savedRecipes: [],
+      });
+      const generation = signal(1);
+      const hydrate = vi.fn((recipes: Recipe[]) =>
+        currentUser.update((user) => hydrateUserLibrary(user!, recipes, []))
+      );
+      const pending = new Set<{ run: () => void }>();
+      const enqueue = (item: { run: () => void }) => pending.add(item);
+      const flush = async () => {
+        for (const item of [...pending]) {
+          pending.delete(item);
+          item.run();
+        }
+        await vi.advanceTimersByTimeAsync(0);
+      };
+      const injector = Injector.create({
+        providers: [
+          {
+            provide: AuthService,
+            useValue: {
+              currentUser,
+              sessionGeneration: generation,
+              authLoading: signal(false),
+              hydrate,
+            },
+          },
+          {
+            provide: ɵChangeDetectionScheduler,
+            useValue: { notify: () => {}, runningTick: false },
+          },
+          {
+            provide: ɵEffectScheduler,
+            useValue: { add: enqueue, schedule: enqueue, remove: pending.delete.bind(pending) },
+          },
+        ],
+      });
+      const fetch = vi
+        .fn()
+        .mockReturnValueOnce(previous.promise)
+        .mockResolvedValueOnce(Response.json({ collections: [] }))
+        .mockReturnValueOnce(guestLoad.promise)
+        .mockResolvedValueOnce(Response.json({ collections: [] }))
+        .mockResolvedValueOnce(
+          Response.json({ recipes: [(await fenceResponse(recipe).json()).recipe] })
+        )
+        .mockResolvedValueOnce(Response.json({ collections: [] }));
+      vi.stubGlobal('fetch', fetch);
+      const service = runInInjectionContext(injector, () => new PersistenceService());
+      const settled = vi.fn();
+      void service.firstSyncSettled.then(settled);
+      await flush();
+      currentUser.set(null);
+      generation.set(2);
+      if (order !== 'batched switch') await flush();
+      currentUser.set({
+        id: 'guest',
+        name: 'Guest',
+        authProvider: 'guest',
+        isGuest: true,
+        cookbooks: [],
+        savedRecipes: [],
+      });
+      generation.set(3);
+      await flush();
+      expect(fetch).toHaveBeenCalledTimes(4);
+      const finishGuest = async () => {
+        guestLoad.resolve(Response.json({ recipes: [] }));
+        await flush();
+      };
+      if (order !== 'guest still loading') await finishGuest();
+      previous.resolve(
+        order === 'late failure'
+          ? new Response(null, { status: 503 })
+          : Response.json({ recipes: [] })
+      );
+      await flush();
+      await vi.advanceTimersByTimeAsync(2500);
+      if (order === 'guest still loading') {
+        expect(settled).not.toHaveBeenCalled();
+        await finishGuest();
+      }
+      expect(service.publishStateSync()).toBe('synced');
+      expect(settled).toHaveBeenCalledOnce();
+      currentUser.update((user) =>
+        upsertSavedRecipe(user!, { ...recipe, personalNotes: 'guest edit' })
+      );
+      await flush();
+      expect(currentUser()?.savedRecipes[0]?.personalNotes).toBe('guest edit');
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(hydrate).toHaveBeenCalledOnce();
+      injector.destroy();
+    }
+  );
+
   function sharedStorage() {
     const values = new Map<string, string>();
     vi.stubGlobal('window', {

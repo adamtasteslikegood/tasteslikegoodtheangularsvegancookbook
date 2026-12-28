@@ -81,7 +81,7 @@ const recipeKey = (accountId: string | undefined, id: string) => JSON.stringify(
 })
 export class PersistenceService {
   /** Prevents duplicate API loads for the same session. */
-  private _apiSynced = false;
+  private syncedGeneration?: number;
   private readonly auth = inject(AuthService);
   private readonly recipeSaves = new Map<string, Promise<SaveOutcome>>();
   private exclusiveWrites?: Set<string>;
@@ -117,14 +117,15 @@ export class PersistenceService {
     effect(() => {
       const user = this.auth.currentUser();
       const loading = this.auth.authLoading();
+      const generation = this.auth.sessionGeneration();
 
       if (!user) {
-        this._apiSynced = false;
+        this.syncedGeneration = undefined;
         return;
       }
 
-      if (!loading && !this._apiSynced) {
-        this._apiSynced = true;
+      if (!loading && this.syncedGeneration !== generation) {
+        this.syncedGeneration = generation;
         console.log(
           '[PersistenceService] Effect triggered: loading from API for',
           user.email || user.id
@@ -669,6 +670,7 @@ export class PersistenceService {
   async loadFromApi(retries = 2): Promise<void> {
     const user = this.auth.currentUser();
     const generation = this.auth.sessionGeneration();
+    const sameSession = () => this.isSameSession(user?.id, generation);
     const pending =
       user?.savedRecipes.filter(({ id }) => {
         const deletes = this.pendingDeletes(recipeKey(user.id, id));
@@ -676,9 +678,11 @@ export class PersistenceService {
       }) ?? [];
     for (let attempt = 0; attempt <= retries; attempt++) {
       if (attempt > 0) {
+        if (!sameSession()) return;
         const remaining = retries - attempt;
         console.log(`[PersistenceService] Retrying in 1s (${remaining} retries left)...`);
         await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+        if (!sameSession()) return;
       }
       try {
         console.log('[PersistenceService] Loading recipes from API...');
@@ -710,7 +714,7 @@ export class PersistenceService {
         console.log(
           `[PersistenceService] Hydrating ${recipes.length} recipes, ${cookbooks.length} cookbooks`
         );
-        if (!this.isSameSession(user?.id, generation)) break;
+        if (!sameSession()) return;
         const inBin = new Set(
           this.auth.currentUser()?.deletedRecipes?.map(({ recipe }) => recipe.id)
         );
@@ -719,7 +723,7 @@ export class PersistenceService {
           cookbooks
         );
         await Promise.all(pending.map(({ id }) => this.checkSavedCopy(id)));
-        if (!this.isSameSession(user?.id, generation)) break;
+        if (!sameSession()) return;
         this.publishStateSync.set('synced');
         this._settleFirstSync();
         return;
@@ -727,10 +731,11 @@ export class PersistenceService {
         console.warn('[PersistenceService] loadFromApi attempt failed:', err);
       }
     }
+    if (!sameSession()) return;
     console.warn(
       '[PersistenceService] loadFromApi failed after all retries, will retry on next auth change'
     );
-    this._apiSynced = false;
+    this.syncedGeneration = undefined;
     this.publishStateSync.set('failed');
     this._settleFirstSync();
   }
