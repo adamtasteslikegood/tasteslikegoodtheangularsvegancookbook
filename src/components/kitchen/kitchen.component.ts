@@ -454,10 +454,15 @@ export class KitchenComponent {
     };
     this.deleteDialog.set(dialog);
     this.deleteConfirmationTyped.set('');
-    this.deleteError.set(null);
+    const pending = this.persistenceService.hasPendingJointDelete(recipe.id);
+    this.deleteError.set(
+      pending
+        ? 'The last deletion and feedback outcome is unconfirmed. Recheck the saved copy.'
+        : null
+    );
     this.feedbackCheck.set({ kind: 'idle' });
     this.deleteFeedbackToo.set(false);
-    this.jointDeleteIssue.set(null);
+    this.jointDeleteIssue.set(pending ? 'unconfirmed' : null);
     return this.checkFeedbackForDelete(dialog);
   }
 
@@ -573,6 +578,7 @@ export class KitchenComponent {
           this.deleteError.set(outcome.message);
           return;
         }
+        if (outcome.feedbackUnconfirmed) return this.finishDelete(r.id, true);
       }
       this.finishDelete(r.id);
     } finally {
@@ -620,7 +626,9 @@ export class KitchenComponent {
   }
 
   async permanentlyDeleteRecipe(recipeId: string) {
-    await this.persistenceService.permanentlyDeleteRecipe(recipeId);
+    if (!(await this.persistenceService.permanentlyDeleteRecipe(recipeId))) {
+      this.toast.show('A restore is not confirmed. Retry the restore before removing this recipe.');
+    }
   }
 
   promptEmptyRecycleBin() {
@@ -628,7 +636,9 @@ export class KitchenComponent {
   }
 
   async confirmEmptyRecycleBin() {
-    await this.persistenceService.emptyRecycleBin();
+    if (!(await this.persistenceService.emptyRecycleBin())) {
+      this.toast.show('A restore is not confirmed. Retry the restore before emptying the bin.');
+    }
     this.showEmptyBinConfirmation.set(false);
   }
 

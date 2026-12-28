@@ -5,6 +5,63 @@ export type WriteFence = { revision: string; recipe: RecipeRow | null; deleted: 
 
 export const writePath = (id: string) => `/api/recipes/${encodeURIComponent(id)}/write`;
 
+type Change = 'publication' | 'restore' | 'delete' | 'joint';
+type Pending = { token: string; change: Change };
+
+export class PendingRecipeWrites {
+  private readonly memory = new Map<string, Change>();
+
+  begin(key: string, change: Change): Pending {
+    const token = `recipe-write:${key}:${crypto.randomUUID()}`;
+    if (typeof window === 'undefined') this.memory.set(token, change);
+    else window.localStorage.setItem(token, change);
+    return { token, change };
+  }
+
+  snapshot(key: string): Pending[] | null {
+    const prefix = `recipe-write:${key}:`;
+    const entries: Pending[] = [];
+    if (typeof window === 'undefined') {
+      for (const [token, change] of this.memory) {
+        if (token.startsWith(prefix)) entries.push({ token, change });
+      }
+      return entries;
+    }
+    try {
+      const storage = window.localStorage;
+      for (let i = 0; i < storage.length; i++) {
+        const token = storage.key(i);
+        if (!token?.startsWith(prefix)) continue;
+        const change = storage.getItem(token);
+        if (
+          change === 'publication' ||
+          change === 'restore' ||
+          change === 'delete' ||
+          change === 'joint'
+        ) {
+          entries.push({ token, change });
+        }
+      }
+      return entries;
+    } catch {
+      return null;
+    }
+  }
+
+  settle(entries: Pending[]) {
+    for (const { token } of entries) {
+      if (typeof window === 'undefined') this.memory.delete(token);
+      else {
+        try {
+          window.localStorage.removeItem(token);
+        } catch {
+          return;
+        }
+      }
+    }
+  }
+}
+
 function isOwnerRow(row: RecipeRow, id: string): boolean {
   return (
     row?.id === id &&

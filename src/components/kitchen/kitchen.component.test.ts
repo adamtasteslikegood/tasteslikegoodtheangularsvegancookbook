@@ -89,6 +89,7 @@ describe('KitchenComponent routable cookbooks (KAN-321)', () => {
     const persistence = {
       firstSyncSettled: opts.firstSyncSettled ?? Promise.resolve(),
       deleteCookbook: vi.fn().mockResolvedValue(undefined),
+      ...(opts.useRecipePersistence ? {} : { hasPendingJointDelete: () => false }),
     };
     const injector = Injector.create({
       providers: [
@@ -848,6 +849,23 @@ describe('KitchenComponent routable cookbooks (KAN-321)', () => {
         '/api/recipes/r-1/write?delete_feedback=true&expected_feedback_id=17',
       ]);
       expect(kitchen.deleteError()).toMatch(/could not be confirmed/i);
+    });
+
+    it('warns about the prior joint attempt when Keep encounters a tombstone', async () => {
+      const fetch = prepare()
+        .mockRejectedValueOnce(new TypeError('reply lost'))
+        .mockResolvedValueOnce(fenceResponse(null, true));
+      vi.stubGlobal('fetch', fetch);
+      const { kitchen, auth, injector } = await openCopyDialog();
+      kitchen.deleteFeedbackToo.set(true);
+      await kitchen.confirmDeleteRecipe();
+      kitchen.deleteFeedbackToo.set(false);
+      await kitchen.confirmDeleteRecipe();
+      expect(auth.deleteRecipe).toHaveBeenCalledExactlyOnceWith(copy.id);
+      expect(injector.get(ToastService).show).toHaveBeenCalledWith(
+        expect.stringMatching(/copy.*deleted.*feedback.*unconfirmed/i)
+      );
+      expect(fetch).toHaveBeenCalledTimes(3);
     });
 
     it('requires a fresh choice after the server detects changed feedback', async () => {

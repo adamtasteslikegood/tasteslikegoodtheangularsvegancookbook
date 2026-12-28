@@ -7,6 +7,7 @@ import { adoptImagePipelineFields, recipeFromRow, RecipeRow } from '../utils/rec
 import {
   boundedRequest,
   matchesToggle,
+  PendingRecipeWrites,
   publicationFromRow,
   validFence,
   type WriteFence,
@@ -53,7 +54,9 @@ export {
 type JointDeleteFailure =
   'sign-in' | 'not-copy' | 'feedback-changed' | 'unconfirmed' | 'copy-deleted' | 'failed';
 type JointDeleteOutcome = { ok: true } | { ok: false; reason: JointDeleteFailure };
-type RecipeDeleteOutcome = DeleteOutcome | { ok: false; message: string; signInRequired: true };
+type RecipeDeleteOutcome =
+  | { ok: true; feedbackUnconfirmed?: boolean }
+  | { ok: false; message: string; signInRequired?: boolean };
 type Preparation = WriteFence | { error: Response };
 type SaveKind = 'save' | 'publication' | 'restore';
 type SaveResult = SaveOutcome & { identity?: unknown; recovered?: Recipe };
@@ -83,6 +86,11 @@ export class PersistenceService {
   private readonly recipeSaves = new Map<string, Promise<SaveOutcome>>();
   private exclusiveWrites?: Set<string>;
   private uncertainWrites?: Set<string>;
+  private pendingWrites?: PendingRecipeWrites;
+
+  private get journal() {
+    return (this.pendingWrites ??= new PendingRecipeWrites());
+  }
 
   /**
    * KAN-139 — publish state is server-owned, so the publish toggle renders
@@ -240,9 +248,10 @@ export class PersistenceService {
     const generation = this.auth.sessionGeneration();
     const key = recipeKey(user.id, recipeId);
     if (this.exclusiveWrites?.has(key)) return null;
-    if (this.uncertainWrites?.has(key)) {
+    if (this.uncertainWrites?.has(key) || this.journal.snapshot(key)?.length !== 0) {
       const recovery = await this.recoverRecipe(recipeId, key);
       return this.isSameSession(user.id, generation) &&
+        !this.journal.snapshot(key)?.some(({ change }) => change === 'publication') &&
         recovery &&
         'recipe' in recovery &&
         recovery.recipe
@@ -256,7 +265,12 @@ export class PersistenceService {
       });
       if (!res.ok) return null;
       const row = await res.json();
-      if (!this.isSameSession(user.id, generation) || this.uncertainWrites?.has(key)) return null;
+      if (
+        !this.isSameSession(user.id, generation) ||
+        this.uncertainWrites?.has(key) ||
+        this.journal.snapshot(key)?.length !== 0
+      )
+        return null;
       return publicationFromRow(row, recipeId);
     });
   }
@@ -314,7 +328,7 @@ export class PersistenceService {
         return interpretDeleteResponse(res);
       },
       { ok: false, message: DELETE_SYNC_FAILURE },
-      { ok: true }
+      (joint) => (joint ? { ok: true, feedbackUnconfirmed: true } : { ok: true })
     );
   }
 
@@ -356,7 +370,7 @@ export class PersistenceService {
         }
       },
       { ok: false, reason: 'unconfirmed' },
-      { ok: false, reason: 'copy-deleted' },
+      () => ({ ok: false, reason: 'copy-deleted' }),
       `?${query}`
     );
   }
@@ -366,11 +380,13 @@ export class PersistenceService {
     key: string,
     interpret: (res: Response) => Promise<T>,
     unconfirmed: T,
-    alreadyDeleted: T,
+    alreadyDeleted: (joint: boolean) => T,
     query = ''
   ): Promise<T> {
     const user = this.auth.currentUser();
     const generation = this.auth.sessionGeneration();
+    const pending = this.pendingDeletes(key);
+    let attempt: ReturnType<PendingRecipeWrites['begin']> | undefined;
     (this.exclusiveWrites ??= new Set()).add(key);
     try {
       const outcome = await this.withRecipeFence<T | 'deleted' | null>(
@@ -381,6 +397,7 @@ export class PersistenceService {
           }
           if (prepared.deleted) return 'deleted';
           if (!prepared.recipe) return user?.isGuest ? 'deleted' : null;
+          attempt = this.journal.begin(key, query ? 'joint' : 'delete');
           const res = await this._fetch(writePath(id) + query, {
             method: 'DELETE',
             redirect: 'error',
@@ -395,8 +412,16 @@ export class PersistenceService {
       );
       if (!outcome) (this.uncertainWrites ??= new Set()).add(key);
       if (!this.isSameSession(user?.id, generation)) return unconfirmed;
-      if (outcome === 'deleted' || outcome?.ok) this.auth.deleteRecipe(id);
-      return outcome === 'deleted' ? alreadyDeleted : (outcome ?? unconfirmed);
+      if (outcome === 'deleted' || outcome?.ok) {
+        this.auth.deleteRecipe(id);
+        this.journal.settle(pending);
+      }
+      const ambiguous =
+        outcome && outcome !== 'deleted' && 'reason' in outcome && outcome.reason === 'unconfirmed';
+      if (attempt && outcome && !ambiguous) this.journal.settle([attempt]);
+      return outcome === 'deleted'
+        ? alreadyDeleted(pending.some(({ change }) => change === 'joint'))
+        : (outcome ?? unconfirmed);
     } finally {
       this.exclusiveWrites.delete(key);
     }
@@ -408,19 +433,36 @@ export class PersistenceService {
     );
   }
 
+  private pendingDeletes(key: string) {
+    return (
+      this.journal
+        .snapshot(key)
+        ?.filter(({ change }) => change === 'delete' || change === 'joint') ?? []
+    );
+  }
+
+  hasPendingJointDelete(id: string) {
+    const key = recipeKey(this.auth.currentUser()?.id, id);
+    return this.pendingDeletes(key).some(({ change }) => change === 'joint');
+  }
+
   async checkSavedCopy(
     recipeId: string
   ): Promise<'available' | 'unavailable' | 'deleted' | 'sign-in' | 'error'> {
     const user = this.auth.currentUser();
     if (!user) return 'sign-in';
     const generation = this.auth.sessionGeneration();
-    const result = await this.recoverRecipe(recipeId, recipeKey(user.id, recipeId));
+    const key = recipeKey(user.id, recipeId);
+    const pending = this.pendingDeletes(key);
+    const result = await this.recoverRecipe(recipeId, key);
     if (!result || !this.isSameSession(user.id, generation)) return 'error';
     if ('error' in result) return result.error.status === 401 ? 'sign-in' : 'error';
     if (result.deleted) {
       this.auth.deleteRecipe(recipeId);
+      this.journal.settle(pending);
       return 'deleted';
     }
+    if (result.recipe) this.journal.settle(pending);
     return result.recipe ? 'available' : 'unavailable';
   }
 
@@ -435,18 +477,30 @@ export class PersistenceService {
     return this._apiSaveRecipe(entry.recipe, 'restore');
   }
 
-  async permanentlyDeleteRecipe(recipeId: string): Promise<void> {
-    const user = this.auth.currentUser();
-    if (!user) return;
-
-    this.auth.permanentlyDeleteRecipe(recipeId);
-    // Already deleted from backend during soft-delete
+  private restoreUnresolved(user: User, id: string) {
+    const key = recipeKey(user.id, id);
+    return (
+      this.recipeSaves?.has(key) ||
+      this.exclusiveWrites?.has(key) ||
+      user.savedRecipes.some((recipe) => recipe.id === id) ||
+      this.journal.snapshot(key)?.some(({ change }) => change === 'restore') !== false
+    );
   }
 
-  async emptyRecycleBin(): Promise<void> {
+  async permanentlyDeleteRecipe(recipeId: string): Promise<boolean> {
     const user = this.auth.currentUser();
-    if (!user) return;
+    if (!user || this.restoreUnresolved(user, recipeId)) return false;
+
+    this.auth.permanentlyDeleteRecipe(recipeId);
+    return true;
+  }
+
+  async emptyRecycleBin(): Promise<boolean> {
+    const user = this.auth.currentUser();
+    if (!user || user.deletedRecipes?.some(({ recipe }) => this.restoreUnresolved(user, recipe.id)))
+      return false;
     this.auth.emptyRecycleBin();
+    return true;
   }
 
   /**
@@ -613,6 +667,13 @@ export class PersistenceService {
    * This method does not by itself prevent separate loadFromApi() invocations from overlapping.
    */
   async loadFromApi(retries = 2): Promise<void> {
+    const user = this.auth.currentUser();
+    const generation = this.auth.sessionGeneration();
+    const pending =
+      user?.savedRecipes.filter(({ id }) => {
+        const deletes = this.pendingDeletes(recipeKey(user.id, id));
+        return deletes.length && deletes.every(({ change }) => change === 'delete');
+      }) ?? [];
     for (let attempt = 0; attempt <= retries; attempt++) {
       if (attempt > 0) {
         const remaining = retries - attempt;
@@ -649,7 +710,16 @@ export class PersistenceService {
         console.log(
           `[PersistenceService] Hydrating ${recipes.length} recipes, ${cookbooks.length} cookbooks`
         );
-        this.auth.hydrate(recipes, cookbooks);
+        if (!this.isSameSession(user?.id, generation)) break;
+        const inBin = new Set(
+          this.auth.currentUser()?.deletedRecipes?.map(({ recipe }) => recipe.id)
+        );
+        this.auth.hydrate(
+          recipes.filter(({ id }) => !inBin.has(id)),
+          cookbooks
+        );
+        await Promise.all(pending.map(({ id }) => this.checkSavedCopy(id)));
+        if (!this.isSameSession(user?.id, generation)) break;
         this.publishStateSync.set('synced');
         this._settleFirstSync();
         return;
@@ -677,6 +747,8 @@ export class PersistenceService {
     const result = await boundedRequest(waitMs, async (signal, expired) => {
       if (previous) await previous;
       if (expired() || !sameSession()) return null;
+      const key = recipeKey(accountId, id);
+      const pending = this.journal.snapshot(key);
       const response = await this._fetch(`${writePath(id)}-fence`, {
         method: 'POST',
         body: '{}',
@@ -687,7 +759,8 @@ export class PersistenceService {
       if (response.status !== 200) return run({ error: response }, signal);
       const prepared: WriteFence = await response.json();
       if (expired() || !sameSession() || !validFence(prepared, id)) return null;
-      this.uncertainWrites?.delete(recipeKey(accountId, id));
+      this.uncertainWrites?.delete(key);
+      this.journal.settle(pending?.filter(({ change }) => change === 'publication') ?? []);
       return run(prepared, signal);
     });
     return sameSession() ? result : null;
@@ -699,19 +772,46 @@ export class PersistenceService {
     const key = recipeKey(accountId, recipe.id);
     if (this.exclusiveWrites?.has(key)) return saveUnconfirmed;
     const previous = this.recipeSaves.get(key);
+    const restores =
+      kind === 'restore'
+        ? (this.journal.snapshot(key)?.filter(({ change }) => change === 'restore') ?? [])
+        : [];
+    let attempt: ReturnType<PendingRecipeWrites['begin']> | undefined;
+    if (kind === 'restore') {
+      try {
+        attempt = this.journal.begin(key, kind);
+      } catch {
+        return saveUnconfirmed;
+      }
+    }
+    let sent = false;
     const current = this.withRecipeFence<SaveResult>(
       recipe.id,
-      (prepared, signal) => this.postRecipe(recipe, prepared, signal, kind),
+      async (prepared, signal) => {
+        if (
+          kind === 'restore' &&
+          !this.journal.snapshot(key)?.some(({ token }) => token === attempt?.token)
+        )
+          return saveUnconfirmed;
+        return this.postRecipe(recipe, prepared, signal, kind, () => {
+          if (kind === 'publication') attempt = this.journal.begin(key, kind);
+          if (kind === 'restore') this.journal.settle(restores);
+          sent = true;
+        });
+      },
       previous
     )
       .then((result) => {
         const { identity, recovered, ...outcome }: SaveResult = result ?? saveUnconfirmed;
         if (outcome.unconfirmed) (this.uncertainWrites ??= new Set()).add(key);
+        if (attempt && !sent && !outcome.ok) this.journal.settle([attempt]);
         if (!this.isSameSession(accountId, generation)) return { ok: false, noSession: true };
         if (outcome.ok && kind === 'restore') {
           this.auth.restoreRecipe(recipe.id);
           if (recovered) this.auth.saveRecipe(recovered);
+          this.journal.settle(restores);
         }
+        if (attempt && !outcome.unconfirmed) this.journal.settle([attempt]);
         if (identity) {
           const local = this.auth.currentUser()?.savedRecipes.find((r) => r.id === recipe.id);
           if (local) {
@@ -732,7 +832,8 @@ export class PersistenceService {
     recipe: Recipe,
     prepared: Preparation,
     signal: AbortSignal,
-    kind: SaveKind
+    kind: SaveKind,
+    beforeSend: () => void
   ): Promise<SaveResult> {
     if ('error' in prepared)
       return (await interpretSaveResponse(prepared.error)) ?? saveUnconfirmed;
@@ -751,6 +852,7 @@ export class PersistenceService {
     const payload = { ...recipe };
     delete payload.slug;
     if (kind !== 'publication') delete payload.is_public;
+    beforeSend();
     const res = await this._fetch(writePath(recipe.id), {
       method: 'POST',
       redirect: 'error',

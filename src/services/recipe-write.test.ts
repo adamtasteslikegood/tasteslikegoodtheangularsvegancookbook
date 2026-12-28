@@ -6,7 +6,10 @@ import type { Recipe } from '../recipe.types';
 import { PersistenceService, PUBLICATION_CHANGE } from './persistence.service';
 import { fenceResponse } from './recipe-write.test-helpers';
 import {
+  buildAuthenticatedUserFromCheck,
+  hydrateUserLibrary,
   restoreDeletedRecipe,
+  serializeSafeSessionUser,
   softDeleteSavedRecipe,
   upsertSavedRecipe,
 } from './user-library.store';
@@ -36,10 +39,15 @@ function setup() {
     saveRecipe: (r: Recipe) => (user = upsertSavedRecipe(user, r)),
     deleteRecipe: (id: string) => (user = softDeleteSavedRecipe(user, id)),
     restoreRecipe: (id: string) => (user = restoreDeletedRecipe(user, id)!),
+    permanentlyDeleteRecipe: vi.fn(),
+    emptyRecycleBin: vi.fn(),
+    hydrate: (recipes: Recipe[]) => (user = hydrateUserLibrary(user, recipes, [])),
   };
   const service: PersistenceService = Object.assign(Object.create(PersistenceService.prototype), {
     auth,
     recipeSaves: new Map(),
+    publishStateSync: { set: vi.fn() },
+    _settleFirstSync: vi.fn(),
   });
   const fetch = vi.fn<typeof globalThis.fetch>();
   vi.stubGlobal('fetch', fetch);
@@ -63,6 +71,159 @@ afterEach(() => {
 });
 
 describe('owner recipe writes', () => {
+  function sharedStorage() {
+    const values = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        get length() {
+          return values.size;
+        },
+        key: (index: number) => [...values.keys()][index] ?? null,
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+        removeItem: (key: string) => values.delete(key),
+      },
+    });
+    return values;
+  }
+
+  it('a fresh tab fences a publish even before the sending tab detects a disconnect', async () => {
+    const storage = sharedStorage();
+    const first = setup();
+    const response = deferredResponse();
+    first.fetch.mockResolvedValueOnce(fenceResponse(recipe)).mockReturnValueOnce(response.promise);
+    const publishing = first.publish();
+    await vi.waitFor(() => expect(first.fetch).toHaveBeenCalledTimes(2));
+    const second = setup();
+    second.fetch.mockResolvedValueOnce(fenceResponse(recipe));
+    const status = await second.service.readRecipePublication(recipe.id);
+    response.resolve(new Response(null, { status: 412 }));
+    await publishing;
+    expect(second.fetch).toHaveBeenCalledExactlyOnceWith(`${path}-fence`, expect.anything());
+    expect(status?.is_public).toBe(false);
+    expect(storage.size).toBe(0);
+  });
+
+  it('does not send a publication if its recovery marker cannot be stored', async () => {
+    sharedStorage();
+    vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('Quota');
+    });
+    const { fetch, publish } = setup();
+    fetch.mockResolvedValueOnce(fenceResponse(recipe));
+    expect(await publish()).toMatchObject({ ok: false, unconfirmed: true });
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(`${path}-fence`, expect.anything());
+  });
+
+  it('keeps another account’s pending publish isolated until the owner rechecks it', async () => {
+    const storage = sharedStorage();
+    const first = setup();
+    first.fetch.mockResolvedValueOnce(fenceResponse(recipe)).mockRejectedValueOnce(new Error());
+    await first.publish();
+    const second = setup();
+    second.auth.currentUser().id = 'other';
+    second.fetch.mockResolvedValueOnce(Response.json((await fenceResponse(recipe).json()).recipe));
+    await second.service.readRecipePublication(recipe.id);
+    expect(second.fetch).toHaveBeenCalledExactlyOnceWith('/api/recipes/a%3Fb', expect.anything());
+    expect(storage.size).toBe(1);
+    const reload = setup();
+    reload.fetch.mockResolvedValueOnce(fenceResponse({ ...recipe, is_public: true }));
+    expect(await reload.service.readRecipePublication(recipe.id)).toMatchObject({
+      is_public: true,
+    });
+    expect(storage.size).toBe(0);
+  });
+
+  it('reconciles a committed ordinary deletion on reload without resending DELETE', async () => {
+    const storage = sharedStorage();
+    const first = setup();
+    first.fetch.mockResolvedValueOnce(fenceResponse(recipe)).mockRejectedValueOnce(new Error());
+    expect((await first.service.deleteRecipe(recipe.id)).ok).toBe(false);
+    const { service, fetch, auth } = setup();
+    fetch
+      .mockResolvedValueOnce(Response.json({ recipes: [] }))
+      .mockResolvedValueOnce(Response.json({ collections: [] }))
+      .mockResolvedValueOnce(fenceResponse(null, true));
+    await service.loadFromApi(0);
+    expect(auth.currentUser().savedRecipes).toEqual([]);
+    expect(auth.currentUser().deletedRecipes?.[0].recipe).toEqual(recipe);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      '/api/recipes',
+      '/api/collections',
+      `${path}-fence`,
+    ]);
+    expect(storage.size).toBe(0);
+  });
+
+  it('keeps a failed restore in the same account’s bin but not another account’s session', async () => {
+    const { auth, service, fetch } = setup();
+    auth.deleteRecipe(recipe.id);
+    fetch.mockRejectedValueOnce(new Error());
+    expect((await service.restoreRecipe(recipe.id)).ok).toBe(false);
+    const cached = serializeSafeSessionUser(auth.currentUser());
+    const restart = (user_id: string) =>
+      buildAuthenticatedUserFromCheck({ user_id, email: 'test@example.invalid' }, cached);
+    expect(restart('owner').deletedRecipes?.[0].recipe).toEqual(recipe);
+    expect(restart('other').deletedRecipes ?? []).toEqual([]);
+  });
+
+  it('does not duplicate a hydrated restore and recovers cookbook membership', () => {
+    const { auth } = setup();
+    auth.currentUser().cookbooks = [
+      { id: 'c', name: 'c', description: '', recipeIds: [recipe.id] },
+    ];
+    auth.deleteRecipe(recipe.id);
+    const fresh = { ...recipe, personalNotes: 'newer' };
+    auth.hydrate([fresh]);
+    auth.restoreRecipe(recipe.id);
+    expect(auth.currentUser().savedRecipes).toEqual([fresh]);
+    expect(auth.currentUser().deletedRecipes).toEqual([]);
+    expect(auth.currentUser().cookbooks[0].recipeIds).toEqual([recipe.id]);
+  });
+
+  it('blocks permanent deletion and empty-bin during a restore and after a lost reply', async () => {
+    sharedStorage();
+    const { auth, service, fetch } = setup();
+    auth.deleteRecipe(recipe.id);
+    const response = deferredResponse();
+    fetch.mockResolvedValueOnce(fenceResponse(null, true)).mockReturnValueOnce(response.promise);
+    const restoring = service.restoreRecipe(recipe.id);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await service.permanentlyDeleteRecipe(recipe.id);
+    await service.emptyRecycleBin();
+    response.resolve(new Response(null, { status: 502 }));
+    expect((await restoring).ok).toBe(false);
+    expect(auth.permanentlyDeleteRecipe).not.toHaveBeenCalled();
+    expect(auth.emptyRecycleBin).not.toHaveBeenCalled();
+    const next = setup();
+    next.auth.deleteRecipe(recipe.id);
+    await next.service.permanentlyDeleteRecipe(recipe.id);
+    await next.service.emptyRecycleBin();
+    expect(next.auth.permanentlyDeleteRecipe).not.toHaveBeenCalled();
+    expect(next.auth.emptyRecycleBin).not.toHaveBeenCalled();
+    next.fetch.mockResolvedValueOnce(fenceResponse(recipe));
+    expect(await next.service.restoreRecipe(recipe.id)).toEqual({ ok: true });
+    next.auth.deleteRecipe(recipe.id);
+    expect(await next.service.permanentlyDeleteRecipe(recipe.id)).toBe(true);
+  });
+
+  it('releases a bin entry after failed preparation without sending the restore', async () => {
+    const storage = sharedStorage();
+    const { auth, service, fetch } = setup();
+    auth.deleteRecipe(recipe.id);
+    const prepare = deferredResponse();
+    fetch.mockReturnValueOnce(prepare.promise);
+    const restoring = service.restoreRecipe(recipe.id);
+    const next = setup();
+    next.auth.deleteRecipe(recipe.id);
+    expect(await next.service.emptyRecycleBin()).toBe(false);
+    prepare.resolve(new Response(null, { status: 503 }));
+    expect((await restoring).ok).toBe(false);
+    expect(storage.size).toBe(0);
+    expect(await next.service.emptyRecycleBin()).toBe(true);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it('prepares even a new row and sends the matching id and single-use revision, not publication fields', async () => {
     const { service, fetch } = setup();
     const revision = crypto.randomUUID();
