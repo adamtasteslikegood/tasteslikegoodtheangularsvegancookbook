@@ -8,7 +8,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [0.8.9] - 2026-12-28
 
-Backend `main` is pinned at `173b82312a6c6809ab2aa1b78c6d60dac85dd078`.
+Backend `main` is pinned at `afeccaeec27112d3705e5f618ed21749fac5864c`.
 
 ### Added
 
@@ -62,6 +62,9 @@ Backend `main` is pinned at `173b82312a6c6809ab2aa1b78c6d60dac85dd078`.
   what happened and reject a delayed request before it undoes a newer edit.
   Saving notes no longer repeats a failed publish. Only an explicit restore
   can bring back a deleted recipe (KAN-334).
+- If your session expires and you restore a recipe before signing back in,
+  the recipe stays private and you can still edit or delete it after sign-in.
+  An ordinary save from the expired session cannot undo a deletion (KAN-334).
 - A manually written recipe that still carries an old `sourceSlug` gets the
   explanation for manual recipes, not the one for saved copies (KAN-334).
 - The production build's final Valkey health step runs on a Python image
