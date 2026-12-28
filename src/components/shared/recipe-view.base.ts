@@ -90,20 +90,22 @@ export abstract class RecipeViewBase {
     accountId: string;
     sessionGeneration: number;
     write: ReturnType<RecipeStateService['publicationWrite']>;
+    forToggle: boolean;
     status: 'pending' | 'failed' | 'ready';
   } | null>(null);
   private publicationViewActive = false;
   readonly publishing = computed(() => this.publicationWrite()?.pending ?? false);
-  readonly publicationStatus = computed(() => {
+  private readonly currentPublicationSync = computed(() => {
     const sync = this.publicationSync();
     return sync &&
       sync.recipeId === this.recipeId() &&
       sync.accountId === this.publishAccountId() &&
       sync.sessionGeneration === this.authService.sessionGeneration() &&
       sync.write === this.publicationWrite()
-      ? sync.status
-      : 'pending';
+      ? sync
+      : null;
   });
+  readonly publicationStatus = computed(() => this.currentPublicationSync()?.status ?? 'pending');
 
   ngOnInit() {
     this.publicationViewActive = true;
@@ -129,14 +131,23 @@ export abstract class RecipeViewBase {
     this.publicationSync.set(null);
   }
 
-  async refreshPublication() {
+  async refreshPublication(forToggle = false) {
     const recipeId = this.recipeId();
     const accountId = this.publishAccountId();
     const write = this.publicationWrite();
     if (!recipeId || !accountId || write?.pending) return;
 
     const sessionGeneration = this.authService.sessionGeneration();
-    const request = { recipeId, accountId, sessionGeneration, write, status: 'pending' } as const;
+    const active = this.currentPublicationSync();
+    if (active?.forToggle && active.status === 'pending') return;
+    const request = {
+      recipeId,
+      accountId,
+      sessionGeneration,
+      write,
+      forToggle,
+      status: 'pending',
+    } as const;
     this.publicationSync.set(request);
     const publication = await this.persistenceService.readRecipePublication(recipeId);
     const current = this.recipe();
@@ -173,7 +184,7 @@ export abstract class RecipeViewBase {
 
   async requestPublishToggle(renderedRecipe: Recipe, confirmed = false) {
     if (this.publicationStatus() !== 'ready' || this.publishing()) return;
-    if (!(await this.refreshPublication())) return;
+    if (!(await this.refreshPublication(true))) return;
     const current = this.recipe();
     if (
       this.publicationStatus() !== 'ready' ||
@@ -434,6 +445,11 @@ export abstract class RecipeViewBase {
     // -N suffix), so no client-side guess: the View link appears once the
     // sync merges the server's answer back.
     const updated: Recipe = { ...recipe, is_public: nextState };
+    const accountId = this.authService.currentUser()?.id;
+    const generation = this.authService.sessionGeneration?.();
+    const sameSession = () =>
+      this.authService.currentUser()?.id === accountId &&
+      this.authService.sessionGeneration?.() === generation;
     this.recipeState.setPublicationWritePending(recipe.id, true);
     if (this.recipe()?.id === recipe.id) {
       this.recipe.set(updated);
@@ -441,6 +457,7 @@ export abstract class RecipeViewBase {
 
     try {
       const outcome = await this.persistenceService.saveRecipeDetailed(updated);
+      if (!sameSession()) return;
       if (!outcome.ok || outcome.noSession) {
         throw new PublishSyncError(outcome.refusal ?? 'sync');
       }
@@ -454,11 +471,12 @@ export abstract class RecipeViewBase {
         this.toastService.show(unpublishSuccessMessage(fresh?.slug ?? recipe.slug));
       }
     } catch (err) {
+      if (!sameSession()) return;
       console.error('Failed to toggle public state:', err);
-      this.authService.saveRecipe(recipe);
-      if (this.recipe()?.id === recipe.id) {
-        this.recipe.set(recipe);
-      }
+      const saved = this.authService.currentUser()?.savedRecipes.find((r) => r.id === recipe.id);
+      if (saved) this.authService.saveRecipe({ ...saved, is_public: recipe.is_public });
+      const viewed = this.recipe();
+      if (viewed?.id === recipe.id) this.recipe.set({ ...viewed, is_public: recipe.is_public });
       // KAN-104 (#3146): the revert already worked; without a message the
       // user just sees the switch snap back with no explanation.
       this.toastService.show(

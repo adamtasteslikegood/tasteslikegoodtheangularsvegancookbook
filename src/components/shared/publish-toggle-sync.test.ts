@@ -99,6 +99,49 @@ const row = (data: Recipe, fields: Record<string, unknown> = {}) =>
 afterEach(() => vi.unstubAllGlobals());
 
 describe('publish toggle synchronization', () => {
+  it('does not undo a refused publication in a replacement session', async () => {
+    const { host, sessionGeneration, saveRecipeDetailed, saveRecipe, show } = setup();
+    const save = deferred<{ ok: boolean }>();
+    saveRecipeDetailed.mockReturnValueOnce(save.promise);
+    const pending = host.togglePublic(host.recipe()!);
+    sessionGeneration.update((value) => value + 1);
+    save.resolve({ ok: false });
+    await pending;
+    expect(saveRecipe).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it.each(['confirm', 'cancel', 'new session'])(
+    'keeps a pending unpublish check across focus: %s',
+    async (action) => {
+      const initial = recipe({ is_public: true, slug: 'public-page' });
+      const { host, sessionGeneration, saveRecipeDetailed } = setup(initial);
+      const check = deferred<Response>();
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(row(initial))
+        .mockReturnValueOnce(check.promise)
+        .mockImplementation(async () => row(initial));
+      vi.stubGlobal('fetch', fetch);
+      await host.refreshPublication();
+      await host.togglePublic(host.recipe()!);
+      const confirmed = host.confirmUnpublish();
+      const focus = host.refreshPublication();
+      if (action === 'cancel') host.cancelUnpublish();
+      if (action === 'new session') sessionGeneration.update((v) => v + 1);
+      const repeated = host.confirmUnpublish();
+      check.resolve(row(initial));
+      await Promise.all([confirmed, focus, repeated]);
+      expect(saveRecipeDetailed).toHaveBeenCalledTimes(action === 'confirm' ? 1 : 0);
+      if (action === 'confirm') {
+        expect(saveRecipeDetailed).toHaveBeenCalledWith(
+          expect.objectContaining({ is_public: false })
+        );
+        expect(host.unpublishCandidate()).toBeNull();
+      }
+    }
+  );
+
   it('gives a new view no stale read during a write and rechecks from the new view when it settles', async () => {
     const initial = recipe();
     const { host, createView, flushEffects, currentUser, saveRecipeDetailed } = setup(initial);

@@ -9,6 +9,70 @@ import {
 } from './persistence.service';
 import type { Recipe } from '../recipe.types';
 import type { User } from '../auth.types';
+import { upsertSavedRecipe } from './user-library.store';
+
+describe('recipe save responses', () => {
+  const recipe = { id: 'r1', slug: 'bread', is_public: false, personalNotes: 'first' } as Recipe;
+
+  function setup() {
+    let user = { id: 'owner', savedRecipes: [recipe] } as User;
+    let generation = 0;
+    let respond!: (res: Response) => void;
+    const reply = new Promise<Response>((resolve) => (respond = resolve));
+    const auth = {
+      currentUser: () => user,
+      sessionGeneration: () => generation,
+      saveRecipe: (row: Recipe) => (user = upsertSavedRecipe(user, row)),
+    };
+    const service = Object.assign(Object.create(PersistenceService.prototype), {
+      auth,
+      latestRecipeSave: new Map(),
+      _fetch: vi
+        .fn()
+        .mockReturnValueOnce(reply)
+        .mockResolvedValue(Response.json({ slug: 'new' })),
+    }) as PersistenceService;
+    const save = service.saveRecipeDetailed(recipe);
+    return {
+      auth,
+      service,
+      replace: (id: string, savedRecipes: Recipe[]) => {
+        generation++;
+        user = { ...user, id, savedRecipes };
+      },
+      async finish() {
+        respond(Response.json({ slug: null, is_public: false }));
+        await save;
+        return user.savedRecipes;
+      },
+    };
+  }
+
+  it.each(['other', 'owner'])('ignores replies in a replacement session for %s', async (id) => {
+    const { replace, finish } = setup();
+    const saved = id === 'owner' ? [{ ...recipe, personalNotes: 'fresh session' }] : [];
+    replace(id, saved);
+    expect(await finish()).toEqual(saved);
+  });
+
+  it('does not reinsert a removed recipe', async () => {
+    const { auth, finish } = setup();
+    auth.currentUser().savedRecipes = [];
+    expect(await finish()).toEqual([]);
+  });
+
+  it('applies server identity to the latest saved recipe without replacing edits', async () => {
+    const { auth, finish } = setup();
+    auth.saveRecipe({ ...recipe, personalNotes: 'later' });
+    expect(await finish()).toEqual([{ ...recipe, slug: undefined, personalNotes: 'later' }]);
+  });
+
+  it('does not undo a newer completed save when an older one finishes', async () => {
+    const { service, finish } = setup();
+    await service.saveRecipeDetailed({ ...recipe, personalNotes: 'later' });
+    expect(await finish()).toEqual([{ ...recipe, slug: 'new', personalNotes: 'later' }]);
+  });
+});
 
 /**
  * KAN-155 — a 409 from POST /api/recipes is a REFUSAL, not a success.
