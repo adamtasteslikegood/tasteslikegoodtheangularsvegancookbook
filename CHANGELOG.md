@@ -6,34 +6,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
-## [0.8.9] - unreleased
+## [0.8.9] - 2026-12-28
 
-Staging candidate, not released. Backend `dev` is pinned at
-`7b789d4679e4e9b5cca5e7865f67073f0fb4d7e8` (tree
-`9f924cb36dbbbd6db650c38ba3dce162a251009a`). Before the release this section
-gets the release date and the Backend `main` SHA that carries the released
-tree.
+Backend `main` is pinned at `5b9f991bece5641745b31b96ffff7d1d534c9b19`.
 
 ### Added
 
-- Nutrition per serving on published recipe pages, with the same figures as
-  `nutrition` in the Recipe JSON-LD. It is computed from the ingredient list
-  against USDA FoodData Central (SR Legacy 2018-04, Foundation Foods 2026-10
-  and pinned Branded records), with one CalorieKing entry for aquafaba, and
-  rounded the way a US nutrition label rounds. A recipe shows no nutrition
-  unless every ingredient line resolves and it has a whole number of servings.
-  The page names each stand-in food and marks a vague amount or a drained can
-  that was counted differently from the listed amount. Items that are not
-  eaten, such as bay leaves and tea bags, count as zero without a note
-  (KAN-424).
-- A recipe also shows no nutrition when a note leaves the food or its weight
-  unclear, such as "not drained" on canned chickpeas or "not cooked" on white
-  rice. Lasagna noodles listed cooked by weight show none either, like other
-  dry pasta (KAN-424).
-- Nutrition is stored per recipe with its source and date. Publishing a recipe
-  computes it, and a public recipe page computes it when the stored result is
-  missing or out of date. `scripts/recipe_nutrition_report.py` lists the
-  recipes skipped and why (KAN-424).
 - Published recipes get a stored cuisine from a closed list, or `none` when
   no single cuisine fits. The metadata engine queues the decision when a
   recipe is published or its page is read. A cuisine tag decides without a
@@ -54,8 +32,12 @@ tree.
 - Two additive database migrations: `a7c3e9d1b5f2` adds
   `recipe_metadata.cuisine`, and `b4d8f2a6c1e3` adds the `recipe_nutrition`
   table (KAN-423, KAN-424).
-- The high-protein hub text says recipe pages show nutrition per serving when
-  every ingredient could be counted (KAN-424).
+- Recipe nutrition is off in production. Publishing or viewing a recipe
+  does not calculate nutrition, and neither the page nor its Recipe JSON-LD
+  shows nutrition figures. Staging enables the preview; local development
+  can opt in with `RECIPE_NUTRITION_ENABLED=true` (KAN-424).
+- Staging and local development use Nano Banana 3 for hero images by
+  default. Production stays on Nano Banana 2.1 (KAN-581).
 - Cookbook dependencies: Angular 22.3.4 with `@angular/build` and
   `@angular/cli` 22.3.2, dd-trace 6.32.0, ioredis 6.2.0, express-rate-limit
   8.7.6, google-auth-library 11.4.1, Secret Manager 8.1.1,
