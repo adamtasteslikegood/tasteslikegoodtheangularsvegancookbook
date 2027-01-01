@@ -11,9 +11,9 @@ This file is _what to do, in order_.
   checks them off. It stops before every mutating step and prints the state it is
   about to act on. Use it. This document is the reference it implements, and the
   fallback when you are doing something the driver does not cover.
-- **Gate:** `train-verify.sh --for-release` must exit 0 before the release PR
-  merges. Since KAN-191 that also runs in `pr-gate.yml` on `main`-targeting PRs,
-  so it blocks rather than merely reports.
+- **Gate:** After the pin PR lands on `dev`, `train-verify.sh --for-release`
+  must exit 0 before opening the release PR. It also runs in `pr-gate.yml` on
+  `main`-targeting PRs.
 
 ---
 
@@ -134,19 +134,26 @@ if the pointer does not yet pin Backend `main`: scaffolding the section before
 step 4 bakes the KAN-191 wrong-SHA trap into the prose, where it then reads as
 deliberate.
 
-Then write the actual prose and verify:
+Then write the actual prose and format it:
 
 ```bash
 npx prettier --write CHANGELOG.md      # the section will not be Prettier-clean by hand
-./scripts/release/train-verify.sh --for-release   # must exit 0
 ```
 
-Open the PR into **`dev`**, not `main`.
+Open and merge the PR into **`dev`**, not `main`. Check out the merged `dev`
+and its Backend gitlink before running the strict release verification in step 6.
 
 > **Release PRs are `dev → main` only.** Never point a `chore/*` branch at `main`.
 > The bump lands on `dev` first; `dev → main` is what ships and tags.
 
 ### 6. Cookbook `dev` → `main` — this is the release
+
+Run the driver from a clean checkout matching fetched `origin/dev` and its
+Backend gitlink. Its `RELEASE` prompt runs strict verification before opening
+the PR and checks the resulting head against the verified commit. If opening
+the PR manually, first fetch both repos, check out those matching commits, and
+run `./scripts/release/train-verify.sh --for-release` successfully; compare the
+opened PR's head to that verified commit before proceeding.
 
 ```bash
 gh pr create --base main --head dev --title "release: vX.Y.Z — <summary> [KAN-###]"
