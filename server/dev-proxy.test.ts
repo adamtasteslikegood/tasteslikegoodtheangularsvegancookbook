@@ -14,7 +14,13 @@ describe('Angular development proxy', () => {
   });
 
   it('forwards every Flask API prefix the SPA calls', () => {
-    for (const path of ['/api/auth', '/api/recipes', '/api/collections', '/api/feedback']) {
+    for (const path of [
+      '/api/auth',
+      '/api/recipes',
+      '/api/collections',
+      '/api/feedback',
+      '/api/agent/tools',
+    ]) {
       expect(proxyConfig[path]?.target).toBe('http://localhost:5000');
     }
   });
